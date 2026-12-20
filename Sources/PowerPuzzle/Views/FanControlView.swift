@@ -1,0 +1,420 @@
+import SwiftUI
+import PowerPuzzleCore
+
+struct FanControlView: View {
+    @ObservedObject var model: AppModel
+    let onShowSettings: () -> Void
+
+    private var fanSettings: FanControlSettings { model.settings.fanControl }
+    private var snapshot: PowerFlowSnapshot? { model.powerFlow }
+    private var fans: [FanReading] { snapshot?.fanReadings ?? [] }
+    private var temperature: Double? { snapshot?.fanTemperatureCelsius }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                header
+                controlCard
+                liveCard
+                cautionCard
+            }
+            .padding(.horizontal, 20)
+            .padding(.top, 2)
+            .padding(.bottom, 18)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 12) {
+            Image(systemName: "fanblades.fill")
+                .font(.system(size: 19, weight: .semibold))
+                .foregroundStyle(AppTheme.info)
+                .frame(width: 38, height: 38)
+                .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(AppTheme.info.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 8) {
+                    Text("风扇控制")
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
+                    StatusBadge(text: "预设同步 · 自定义独立", color: AppTheme.info, icon: "arrow.triangle.2.circlepath")
+                }
+                Text("按温度触发，通过 AppleSMC 调整风扇；预设档位同步，自定义档位可按风扇独立设置。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            statusChip
+        }
+    }
+
+    private var statusChip: some View {
+        HStack(spacing: 6) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 6, height: 6)
+            Text(statusText)
+                .font(.system(size: 10.5, weight: .semibold))
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 6)
+        .background(Capsule(style: .continuous).fill(statusColor.opacity(0.10)))
+        .overlay(Capsule(style: .continuous).stroke(statusColor.opacity(0.22), lineWidth: 0.8))
+    }
+
+    private var controlCard: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                SectionHeading(
+                    title: "触发规则",
+                    subtitle: "温度达到阈值时设置转速；回落后恢复系统默认。",
+                    icon: "thermometer.medium",
+                    tint: AppTheme.warning
+                )
+                Spacer(minLength: 8)
+                Toggle(isOn: Binding(
+                    get: { fanSettings.enabled },
+                    set: { model.setFanControlEnabled($0) }
+                )) {
+                    Text(fanSettings.enabled ? "已启用" : "未启用")
+                        .font(.system(size: 11.5, weight: .semibold))
+                }
+                .toggleStyle(.switch)
+                .controlSize(.small)
+                .fixedSize()
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                optionLabel("温度触发", detail: "达到所选条件后开始控制")
+                Picker("温度触发", selection: Binding(
+                    get: { fanSettings.trigger },
+                    set: { model.setFanTrigger($0) }
+                )) {
+                    ForEach(FanTrigger.allCases) { trigger in
+                        Text(trigger.title).tag(trigger)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .disabled(!fanSettings.enabled)
+                .opacity(fanSettings.enabled ? 1 : 0.48)
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                optionLabel("风扇转速", detail: "预设档位同步；自定义可按风扇独立设置")
+                Picker("风扇转速", selection: Binding(
+                    get: { fanSettings.speed },
+                    set: { model.setFanSpeed($0) }
+                )) {
+                    ForEach(FanSpeedSetting.allCases) { speed in
+                        Text(speed.title).tag(speed)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .disabled(!fanSettings.enabled)
+                .opacity(fanSettings.enabled ? 1 : 0.48)
+            }
+
+            if fanSettings.speed == .custom {
+                customRPMEditor
+            }
+
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "info.circle.fill")
+                    .foregroundStyle(AppTheme.info)
+                Text(ruleSummary)
+                    .font(.system(size: 11.5, weight: .medium))
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+                if fanSettings.enabled, fanSettings.speed != .automatic {
+                    Button("恢复默认") {
+                        model.setFanSpeed(.automatic)
+                    }
+                    .buttonStyle(SoftButtonStyle(tint: AppTheme.info))
+                    .disabled(model.fanApplyPending)
+                    .help("立即将所有风扇交还系统自动控制")
+                }
+            }
+        }
+        .cardStyle(radius: 18, padding: 17)
+    }
+
+    private var customRPMEditor: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("自定义转速")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("每个风扇独立 · 自动限制在该风扇的最小–最大转速")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+            }
+            if fans.isEmpty {
+                Text("正在读取风扇范围，读取后为每个风扇生成独立的 RPM 输入。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            } else {
+                VStack(spacing: 7) {
+                    ForEach(fans) { fan in
+                        HStack(spacing: 8) {
+                            Image(systemName: "fanblades.fill")
+                                .font(.system(size: 11))
+                                .foregroundStyle(AppTheme.warning)
+                                .frame(width: 18)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(fan.displayName)
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                Text("范围 \(fan.rangeDisplay)")
+                                    .font(.system(size: 9.5))
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer(minLength: 6)
+                            TextField("RPM", value: Binding(
+                                get: { model.fanCustomRPM(for: fan.index) ?? Int(fan.minRPM ?? 0) },
+                                set: { model.setFanCustomRPM(index: fan.index, rpm: $0) }
+                            ), format: .number)
+                            .frame(width: 86)
+                            .multilineTextAlignment(.trailing)
+                            .textFieldStyle(.roundedBorder)
+                            .disabled(!fanSettings.enabled)
+                            Text("RPM")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundStyle(.secondary)
+                        }
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.03)))
+                    }
+                }
+            }
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AppTheme.info.opacity(0.055)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.info.opacity(0.14), lineWidth: 0.8))
+        .opacity(fanSettings.enabled ? 1 : 0.48)
+    }
+
+    private var liveCard: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            SectionHeading(
+                title: "实时状态",
+                subtitle: temperatureDetail,
+                icon: "gauge.with.dots.needle.67percent",
+                tint: AppTheme.success
+            )
+
+            HStack(spacing: 10) {
+                metricTile(
+                    title: "CPU/GPU 温度",
+                    value: temperatureText,
+                    icon: "thermometer.medium",
+                    tint: temperatureColor
+                )
+                metricTile(
+                    title: "已应用",
+                    value: (!fanSettings.enabled || !model.helperReady) ? "—" : model.fanAppliedSpeed.title,
+                    icon: "fanblades.fill",
+                    tint: (!fanSettings.enabled || !model.helperReady) ? .secondary : (model.fanAppliedSpeed == .automatic ? .secondary : AppTheme.warning)
+                )
+                metricTile(
+                    title: "风扇数量",
+                    value: fans.isEmpty ? "—" : "\(fans.count)",
+                    icon: "circle.grid.2x2.fill",
+                    tint: AppTheme.info
+                )
+            }
+
+            if fans.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "fanblades")
+                        .foregroundStyle(.secondary)
+                    Text(snapshot == nil ? "正在读取本机风扇遥测…" : "未检测到风扇转速；本机可能不支持 SMC 风扇控制。")
+                        .font(.system(size: 11.5, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 6)
+            } else {
+                VStack(spacing: 7) {
+                    ForEach(fans) { fan in
+                        fanRow(fan)
+                    }
+                }
+            }
+
+            if let error = model.fanApplyError, fanSettings.enabled {
+                HStack(alignment: .top, spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(AppTheme.danger)
+                    Text(error)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(AppTheme.danger)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                }
+            }
+
+            if model.fanApplyPending {
+                HStack(spacing: 7) {
+                    ProgressView().controlSize(.mini)
+                    Text("正在写入 SMC…")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(.secondary)
+                }
+            }
+        }
+        .cardStyle(radius: 18, padding: 17)
+    }
+
+    private var cautionCard: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 7) {
+                Image(systemName: "exclamationmark.triangle.fill")
+                    .foregroundStyle(AppTheme.warning)
+                Text("使用说明")
+                    .font(.system(size: 12, weight: .bold))
+            }
+            Text("温度取 CPU/GPU 传感器的最高值。达到阈值后：预设档位会同步到所有风扇；自定义档位按每个风扇各自的 RPM 独立设置，并自动限制在该风扇的最小–最大转速范围内。回落到阈值下方 2°C 后交还系统自动控制。选择「默认」始终等于系统自动；选择「常开」会持续强制所选转速。")
+                .font(.system(size: 10.8))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("只有启用风扇控制后，本应用才会接管风扇；未启用时不会改动系统或其他工具当前的风扇设置。风扇写入需要本地权限组件（特权助手）执行。升级本版本后若提示版本不匹配，请打开设置重新安装一次权限组件。暂停规则、退出应用或主应用心跳中断时，已接管的风扇会恢复系统自动。")
+                .font(.system(size: 10.8))
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            if !model.helperReady {
+                Button {
+                    onShowSettings()
+                } label: {
+                    Label(model.permissionStatus == .needsReinstall ? "打开设置更新权限组件" : "打开设置安装权限组件", systemImage: "gearshape")
+                }
+                .buttonStyle(SoftButtonStyle(tint: AppTheme.warning))
+                .padding(.top, 2)
+            }
+        }
+        .cardStyle(radius: 18, padding: 17)
+    }
+
+    private func fanRow(_ fan: FanReading) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: fan.mode == .manual ? "fanblades.fill" : "fanblades")
+                .foregroundStyle(fan.mode == .manual ? AppTheme.warning : AppTheme.info)
+                .frame(width: 20)
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(fan.displayName)
+                        .font(.system(size: 12, weight: .semibold))
+                    if let mode = fan.mode {
+                        Text(mode == .manual ? "手动" : "自动")
+                            .font(.system(size: 9.5, weight: .bold))
+                            .foregroundStyle(mode == .manual ? AppTheme.warning : AppTheme.success)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Capsule(style: .continuous).fill((mode == .manual ? AppTheme.warning : AppTheme.success).opacity(0.12)))
+                    }
+                }
+                Text("范围 \(fan.rangeDisplay)\(fan.targetRPM.map { String(format: " · 目标 %.0f RPM", $0) } ?? "")")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 6)
+            Text(fan.actualDisplay)
+                .font(.system(size: 13, weight: .bold, design: .rounded))
+                .monospacedDigit()
+                .foregroundStyle(.primary.opacity(0.9))
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 8)
+        .background(RoundedRectangle(cornerRadius: 11, style: .continuous).fill(Color.primary.opacity(0.035)))
+        .accessibilityElement(children: .combine)
+    }
+
+    private func metricTile(title: String, value: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 9) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 26, height: 26)
+                .background(Circle().fill(tint.opacity(0.12)))
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 10))
+                    .foregroundStyle(.secondary)
+                Text(value)
+                    .font(.system(size: 14, weight: .bold, design: .rounded))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.75)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 11)
+        .padding(.vertical, 9)
+        .frame(maxWidth: .infinity)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color.primary.opacity(0.03)))
+    }
+
+    private func optionLabel(_ title: String, detail: String) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 7) {
+            Text(title)
+                .font(.system(size: 11.5, weight: .semibold))
+            Text(detail)
+                .font(.system(size: 10))
+                .foregroundStyle(.tertiary)
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var ruleSummary: String {
+        if !fanSettings.enabled {
+            return "风扇控制未启用；本应用不干预风扇。"
+        }
+        if fanSettings.speed == .automatic {
+            return "转速选择了「默认」，始终由系统自动调节。"
+        }
+        if fanSettings.speed == .custom {
+            if fanSettings.trigger == .alwaysOn {
+                return "常开：每个风扇使用各自的自定义 RPM，并限制在各自转速范围内。"
+            }
+            return "温度达到 \(fanSettings.trigger.title) 时，每个风扇使用各自的自定义 RPM。"
+        }
+        if fanSettings.trigger == .alwaysOn {
+            return "常开：所有风扇始终同步到 \(fanSettings.speed.title)。"
+        }
+        return "温度达到 \(fanSettings.trigger.title) 时，所有风扇同步到 \(fanSettings.speed.title)。"
+    }
+
+    private var statusText: String {
+        if !fanSettings.enabled { return "未启用" }
+        if !model.helperReady { return model.permissionStatus == .needsReinstall ? "需要更新权限组件" : "需要安装权限组件" }
+        if model.fanApplyPending { return "正在应用" }
+        if let error = model.fanApplyError { return error }
+        if model.fanAppliedSpeed == .automatic { return "系统自动" }
+        return "已强制 \(model.fanAppliedSpeed.title)"
+    }
+
+    private var statusColor: Color {
+        if !fanSettings.enabled { return .secondary }
+        if !model.helperReady { return AppTheme.warning }
+        if model.fanApplyError != nil { return AppTheme.danger }
+        if model.fanAppliedSpeed == .automatic { return AppTheme.success }
+        return AppTheme.info
+    }
+
+    private var temperatureText: String {
+        guard let temperature, temperature.isFinite else { return "—" }
+        return String(format: "%.1f°C", temperature)
+    }
+
+    private var temperatureDetail: String {
+        if snapshot == nil { return "正在读取风扇与温度遥测…" }
+        if fans.isEmpty { return "SMC 遥测未返回风扇转速。" }
+        return "温度取 CPU/GPU 传感器最高值；风扇数据来自 AppleSMC。"
+    }
+
+    private var temperatureColor: Color {
+        guard let temperature else { return .secondary }
+        if temperature >= 80 { return AppTheme.danger }
+        if temperature >= 60 { return AppTheme.warning }
+        return AppTheme.success
+    }
+}
