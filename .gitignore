@@ -1,5 +1,7 @@
 .build/
 dist/
-*.app/
+成品*/
+成品发布说明.md
+电源策略拼图App任务书.md
 .DS_Store
 .swiftpm/
