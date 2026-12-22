@@ -96,6 +96,8 @@ final class AppModel: ObservableObject {
     @Published private(set) var lidHold: TemporaryHoldState?
     @Published private(set) var selectedScreenDuration: HoldDuration = .unlimited
     @Published private(set) var selectedLidDuration: HoldDuration = .unlimited
+    @Published private(set) var screenCustomMinutes: Int = 30
+    @Published private(set) var lidCustomMinutes: Int = 30
     @Published private(set) var holdClock = Date()
     @Published private(set) var temporaryHoldError: String?
     @Published private(set) var powerFlow: PowerFlowSnapshot?
@@ -104,6 +106,7 @@ final class AppModel: ObservableObject {
     @Published private(set) var fanApplyPending = false
 
     private var holdTimer: Timer?
+    private var holdDeadlineTask: DispatchWorkItem?
     private var screenDisplayAssertion: IOPMAssertionID = 0
     private var screenSystemAssertion: IOPMAssertionID = 0
     private var lidSystemAssertion: IOPMAssertionID = 0
@@ -186,7 +189,7 @@ final class AppModel: ObservableObject {
     }
 
     var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.0.0"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.3"
     }
 
     // MARK: 初始化
@@ -221,6 +224,8 @@ final class AppModel: ObservableObject {
         }
         self.settings = loaded
         self.persistenceError = loadError
+        self.screenCustomMinutes = HoldDuration.clampedCustomMinutes(loaded.screenHoldCustomMinutes)
+        self.lidCustomMinutes = HoldDuration.clampedCustomMinutes(loaded.lidHoldCustomMinutes)
         for (level, category, message) in initialLogs {
             _ = PowerLogger.shared.log(level, category: category, message: message)
         }
@@ -365,6 +370,8 @@ final class AppModel: ObservableObject {
         batteryTimer = nil
         holdTimer?.invalidate()
         holdTimer = nil
+        holdDeadlineTask?.cancel()
+        holdDeadlineTask = nil
     }
 
     private func writeHeartbeat() {
@@ -1027,22 +1034,23 @@ final class AppModel: ObservableObject {
         let duration = duration ?? selectedScreenDuration
         selectedScreenDuration = duration
         guard canUseTemporaryHolds else { return }
+        let customMinutes = duration == .custom ? screenCustomMinutes : nil
         temporaryHoldError = nil
         if screenHold == nil, !acquireScreenAssertions() {
             temporaryHoldError = "无法创建保持屏幕的电源断言，请查看日志。"
             _ = log(.error, "临时保持", "保持屏幕启动失败：无法创建电源断言")
             return
         }
-        screenHold = TemporaryHoldState(startedAt: Date(), duration: duration)
+        screenHold = TemporaryHoldState(startedAt: Date(), duration: duration, customMinutes: customMinutes)
         holdClock = Date()
         refreshHoldTimer()
-        _ = log(.info, "临时保持", "开启保持屏幕：\(duration.title)；使用电源断言，不修改 pmset")
+        _ = log(.info, "临时保持", "开启保持屏幕：\(duration.title(customMinutes: customMinutes))；使用电源断言，不修改 pmset")
         applyWithLowBatteryCheck(reason: "开启保持屏幕")
     }
 
     func stopScreenHold() {
         guard screenHold != nil else { return }
-        let label = screenHold?.duration.title ?? "—"
+        let label = screenHold?.durationTitle ?? "—"
         screenHold = nil
         releaseScreenAssertions()
         temporaryHoldError = nil
@@ -1056,22 +1064,23 @@ final class AppModel: ObservableObject {
         let duration = duration ?? selectedLidDuration
         selectedLidDuration = duration
         guard canUseTemporaryHolds else { return }
+        let customMinutes = duration == .custom ? lidCustomMinutes : nil
         temporaryHoldError = nil
         if lidHold == nil, !acquireLidAssertion() {
             temporaryHoldError = "无法创建合盖不睡眠的电源断言，请查看日志。"
             _ = log(.error, "临时保持", "合盖不睡眠启动失败：无法创建电源断言")
             return
         }
-        lidHold = TemporaryHoldState(startedAt: Date(), duration: duration)
+        lidHold = TemporaryHoldState(startedAt: Date(), duration: duration, customMinutes: customMinutes)
         holdClock = Date()
         refreshHoldTimer()
-        _ = log(.info, "临时保持", "开启合盖不睡眠：\(duration.title)；将请求全局禁用睡眠")
+        _ = log(.info, "临时保持", "开启合盖不睡眠：\(duration.title(customMinutes: customMinutes))；将请求全局禁用睡眠")
         applyWithLowBatteryCheck(reason: "开启合盖不睡眠")
     }
 
     func stopLidHold() {
         guard lidHold != nil else { return }
-        let label = lidHold?.duration.title ?? "—"
+        let label = lidHold?.durationTitle ?? "—"
         lidHold = nil
         releaseLidAssertion()
         temporaryHoldError = nil
@@ -1099,6 +1108,26 @@ final class AppModel: ObservableObject {
         if canUseTemporaryHolds { startLidHold(duration: duration) }
     }
 
+    func setScreenCustomMinutes(_ minutes: Int) {
+        screenCustomMinutes = HoldDuration.clampedCustomMinutes(minutes)
+        var updated = settings
+        updated.screenHoldCustomMinutes = screenCustomMinutes
+        settings = updated
+        saveSettings()
+        guard selectedScreenDuration == .custom else { return }
+        if canUseTemporaryHolds { startScreenHold(duration: .custom) }
+    }
+
+    func setLidCustomMinutes(_ minutes: Int) {
+        lidCustomMinutes = HoldDuration.clampedCustomMinutes(minutes)
+        var updated = settings
+        updated.lidHoldCustomMinutes = lidCustomMinutes
+        settings = updated
+        saveSettings()
+        guard selectedLidDuration == .custom else { return }
+        if canUseTemporaryHolds { startLidHold(duration: .custom) }
+    }
+
     private func stopAllTemporaryHolds(applyAfter: Bool, reason: String) {
         let screenWasActive = screenHold != nil
         let lidWasActive = lidHold != nil
@@ -1117,20 +1146,34 @@ final class AppModel: ObservableObject {
     }
 
     private func refreshHoldTimer() {
-        let needsClock = (screenHold?.duration.seconds != nil) || (lidHold?.duration.seconds != nil)
+        let needsClock = (screenHold?.durationSeconds != nil) || (lidHold?.durationSeconds != nil)
         if needsClock {
-            guard holdTimer == nil else { return }
-            let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
-                Task { @MainActor [weak self] in
-                    self?.holdTick()
+            if holdTimer == nil {
+                let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+                    Task { @MainActor [weak self] in
+                        self?.holdTick()
+                    }
                 }
+                RunLoop.main.add(timer, forMode: .common)
+                holdTimer = timer
             }
-            RunLoop.main.add(timer, forMode: .common)
-            holdTimer = timer
         } else {
             holdTimer?.invalidate()
             holdTimer = nil
         }
+
+        // 独立于 1 秒界面刷新：在最近一个到期点补一次精确检查，避免界面定时器被节流时漏掉释放。
+        holdDeadlineTask?.cancel()
+        holdDeadlineTask = nil
+        let deadlines = [screenHold?.endsAt, lidHold?.endsAt].compactMap { $0 }
+        guard let next = deadlines.min() else { return }
+        let work = DispatchWorkItem { [weak self] in
+            Task { @MainActor [weak self] in
+                self?.holdTick()
+            }
+        }
+        holdDeadlineTask = work
+        DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + max(0.05, next.timeIntervalSinceNow), execute: work)
     }
 
     private func holdTick() {
@@ -1635,6 +1678,14 @@ extension AppModel {
         saveSettings()
         _ = log(.info, "低电量", "强制阈值设为 \(settings.lowBatteryCriticalPercent)%，预警阈值 \(settings.lowBatteryWarningPercent)%")
         applyWithLowBatteryCheck(reason: "低电量阈值设置")
+    }
+
+    func setMenuBarHoverOpen(_ enabled: Bool) {
+        var updated = settings
+        updated.menuBarHoverOpen = enabled
+        settings = updated
+        saveSettings()
+        _ = log(.info, "设置", "菜单栏悬停打开：\(enabled ? "已开启" : "已关闭")")
     }
 
     func setLaunchAtLogin(_ enabled: Bool) {

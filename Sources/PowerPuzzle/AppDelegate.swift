@@ -13,6 +13,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     private var windowController: MainWindowController?
     private var cancellables: Set<AnyCancellable> = []
     private var terminateReplyPending = false
+    private var hoverTimer: Timer?
+    private var hoverOpenDeadline: Date?
+    private var hoverOutsideSince: Date?
+    private var hoverOpened = false
+    private var lastMouseInStatusItem = false
+    private let hoverOpenDelay: TimeInterval = 0.3
+    private let hoverCloseDelay: TimeInterval = 1.2
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.setActivationPolicy(.accessory)
@@ -22,11 +29,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             .sink { [weak self] _ in
                 DispatchQueue.main.async {
                     self?.refreshStatusIcon()
+                    self?.updateHoverMonitor()
                 }
             }
             .store(in: &cancellables)
 
         model.start()
+        updateHoverMonitor()
 
         let snapshotPanel = CommandLine.arguments.contains("--snapshot-panel")
         if !CommandLine.arguments.contains("--background"), !snapshotPanel {
@@ -178,6 +187,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
 
     @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
         if NSApp.currentEvent?.type == .rightMouseUp {
+            hoverOpenDeadline = nil
+            hoverOutsideSince = nil
+            lastMouseInStatusItem = true
             dismissStatusPopover()
             statusMenu.popUp(positioning: nil, at: NSPoint(x: 0, y: sender.bounds.height + 2), in: sender)
         } else {
@@ -190,7 +202,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
             popover.performClose(nil)
             return
         }
+        showStatusPopover(openedByHover: false)
+    }
+
+    private func showStatusPopover(openedByHover: Bool) {
         guard let button = statusItem.button else { return }
+        hoverOpenDeadline = nil
+        hoverOutsideSince = nil
+        hoverOpened = openedByHover
         let popover = NSPopover()
         popover.behavior = .transient
         popover.animates = true
@@ -213,12 +232,85 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate, NSPopo
     }
 
     private func dismissStatusPopover() {
+        hoverOpened = false
+        hoverOutsideSince = nil
+        hoverOpenDeadline = nil
         statusPopover?.performClose(nil)
         statusPopover = nil
     }
 
     func popoverDidClose(_ notification: Notification) {
         statusPopover = nil
+        hoverOpened = false
+        hoverOutsideSince = nil
+        hoverOpenDeadline = nil
+    }
+
+    private func updateHoverMonitor() {
+        let enabled = model.settings.menuBarHoverOpen
+        if enabled {
+            guard hoverTimer == nil else { return }
+            lastMouseInStatusItem = isMouseInStatusItem()
+            let timer = Timer(timeInterval: 0.1, repeats: true) { [weak self] _ in
+                Task { @MainActor [weak self] in
+                    self?.hoverTick()
+                }
+            }
+            RunLoop.main.add(timer, forMode: .common)
+            hoverTimer = timer
+        } else {
+            hoverTimer?.invalidate()
+            hoverTimer = nil
+            hoverOpenDeadline = nil
+            hoverOutsideSince = nil
+            hoverOpened = false
+        }
+    }
+
+    private func hoverTick() {
+        guard model.settings.menuBarHoverOpen else { return }
+        let now = Date()
+        let inStatus = isMouseInStatusItem()
+        let inPopover = isMouseInPopover()
+
+        if let popover = statusPopover, popover.isShown {
+            hoverOpenDeadline = nil
+            if hoverOpened {
+                if inPopover || inStatus {
+                    hoverOutsideSince = nil
+                } else {
+                    if hoverOutsideSince == nil { hoverOutsideSince = now }
+                    if let since = hoverOutsideSince, now.timeIntervalSince(since) >= hoverCloseDelay {
+                        hoverOpened = false
+                        hoverOutsideSince = nil
+                        dismissStatusPopover()
+                    }
+                }
+            }
+        } else {
+            hoverOutsideSince = nil
+            if inStatus && !lastMouseInStatusItem {
+                hoverOpenDeadline = now.addingTimeInterval(hoverOpenDelay)
+            } else if !inStatus {
+                hoverOpenDeadline = nil
+            }
+            if inStatus, let deadline = hoverOpenDeadline, now >= deadline {
+                hoverOpenDeadline = nil
+                showStatusPopover(openedByHover: true)
+            }
+        }
+        lastMouseInStatusItem = inStatus
+    }
+
+    private func isMouseInStatusItem() -> Bool {
+        guard let button = statusItem?.button, let window = button.window else { return false }
+        let rectInWindow = button.convert(button.bounds, to: nil)
+        return window.convertToScreen(rectInWindow).contains(NSEvent.mouseLocation)
+    }
+
+    private func isMouseInPopover() -> Bool {
+        guard let window = statusPopover?.contentViewController?.view.window else { return false }
+        return window.frame.contains(NSEvent.mouseLocation)
     }
 
     private func refreshStatusIcon() {

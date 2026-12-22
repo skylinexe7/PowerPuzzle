@@ -7,6 +7,17 @@ if CommandLine.arguments.contains("--power-probe") {
     let snapshot = PowerFlowCalculator.evaluate(sample)
     print("battery=\(snapshot.batteryPercentDisplay) mode=\(snapshot.mode.title) adapter=\(snapshot.adapterDisplay) batteryW=\(snapshot.batteryDisplay) system=\(snapshot.systemDisplay) source=\(snapshot.sourceLabel)")
     print("chip=\(PowerFlowFormat.watts(snapshot.chipTotalWatts)) cpu=\(PowerFlowFormat.watts(snapshot.cpuWatts)) gpu=\(PowerFlowFormat.watts(snapshot.gpuWatts)) discrete=\(PowerFlowFormat.watts(snapshot.discreteGPUWatts)) residual=\(snapshot.residualDisplay) temp=\(snapshot.temperatureCelsius.map { String(format: "%.1f", $0) } ?? "—")")
+    print("display=\(PowerFlowFormat.watts(snapshot.displayWatts)) usb=\(PowerFlowFormat.watts(snapshot.usbWatts)) wifi=\(PowerFlowFormat.watts(snapshot.wifiWatts))")
+    print("estimates display=\(PowerFlowFormat.watts(snapshot.displayEstimatedWatts)) usb=\(PowerFlowFormat.watts(snapshot.usbEstimatedWatts))")
+    exit(0)
+}
+
+if CommandLine.arguments.contains("--smc-probe") {
+    let keys = ["PBwo", "PDBR", "PBLR", "PBLE", "PBLB", "PBLV", "IBLC", "VBLC", "ILDC", "IZBL", "IDBR", "PUSB", "wiPm", "PSTR", "PDTR", "PCPT", "PCPC", "PCPG", "PC3C"]
+    let values = SMCKeyProbe.read(keys)
+    for key in keys {
+        print("\(key)=\(values[key].map { String(format: "%.4f", $0) } ?? "—")")
+    }
     exit(0)
 }
 
@@ -503,7 +514,7 @@ check(!FileManager.default.fileExists(atPath: oldLog.path), "超过 7 天的日�
 // MARK: 临时保持与功率流
 
 group("临时保持时长与进度")
-checkEqual(HoldDuration.allCases.count, 5, "提供 5 个保持时长选项")
+checkEqual(HoldDuration.allCases.count, 6, "提供 6 个保持时长选项")
 checkEqual(HoldDuration.minutes30.seconds, 1800, "30 分钟换算")
 checkEqual(HoldDuration.hour4.seconds, 14400, "4 小时换算")
 check(HoldDuration.unlimited.seconds == nil, "不限时没有截止时间")
@@ -522,6 +533,28 @@ checkEqual(HoldTimeFormatter.remainingText(1800, compact: true), "30m", "紧凑�
 checkEqual(HoldTimeFormatter.remainingText(5400), "1 小时 30 分钟", "小时分钟文案")
 checkEqual(HoldTimeFormatter.remainingText(45), "45 秒", "秒级剩余文案")
 check(TemporaryHoldState(startedAt: holdStart, duration: .unlimited).isExpired(at: holdStart.addingTimeInterval(999999)) == false, "不限时不会自动到期")
+checkEqual(HoldDuration.clampedCustomMinutes(0), 1, "自定义时长下限 1 分钟")
+checkEqual(HoldDuration.clampedCustomMinutes(1441), 1440, "自定义时长上限 1440 分钟")
+checkEqual(HoldDuration.custom.title(customMinutes: 45), "自定义（45 分钟）", "自定义时长标题")
+checkEqual(HoldDuration.custom.compactTitle(customMinutes: 45), "45m", "自定义时长紧凑标题")
+let customHold = TemporaryHoldState(startedAt: holdStart, duration: .custom, customMinutes: 45)
+checkEqual(customHold.endsAt, holdStart.addingTimeInterval(45 * 60), "自定义时长截止时间")
+checkEqual(customHold.remaining(at: holdStart.addingTimeInterval(1800)), 900, "自定义时长过半剩余 15 分钟")
+check(abs((customHold.remainingProgress(at: holdStart.addingTimeInterval(1800)) ?? 0) - 1.0 / 3.0) < 0.0001, "自定义时长剩余进度")
+checkEqual(customHold.durationTitle, "自定义（45 分钟）", "自定义保持状态标题")
+check(!customHold.isExpired(at: holdStart.addingTimeInterval(45 * 60 - 1)), "自定义时长未到期")
+check(customHold.isExpired(at: holdStart.addingTimeInterval(45 * 60)), "自定义时长到期判定")
+
+group("菜单栏设置")
+let hoverSettingsData = Data(#"{"menuBarHoverOpen":true}"#.utf8)
+let hoverSettings = try JSONDecoder().decode(AppSettings.self, from: hoverSettingsData)
+checkEqual(hoverSettings.menuBarHoverOpen, true, "菜单栏悬停开关可持久化解码")
+let legacyHoverSettings = try JSONDecoder().decode(AppSettings.self, from: Data("{}".utf8))
+checkEqual(legacyHoverSettings.menuBarHoverOpen, false, "旧配置缺少悬停开关时默认关闭")
+let clampedCustomSettings = try JSONDecoder().decode(AppSettings.self, from: Data(#"{"screenHoldCustomMinutes":2000,"lidHoldCustomMinutes":0}"#.utf8))
+checkEqual(clampedCustomSettings.screenHoldCustomMinutes, 1440, "保持屏幕自定义分钟持久化后夹紧上限")
+checkEqual(clampedCustomSettings.lidHoldCustomMinutes, 1, "合盖不睡眠自定义分钟持久化后夹紧下限")
+checkEqual(legacyHoverSettings.screenHoldCustomMinutes, 30, "旧配置缺少自定义分钟时默认 30")
 
 group("临时保持策略覆盖")
 let heldClosedPlan = PolicyEngine.makePlan(
@@ -632,6 +665,16 @@ let partialChipFlow = PowerFlowCalculator.evaluate(partialChipRaw)
 checkEqual(partialChipFlow.residualWatts, nil, "分项不全时不计算余量")
 partialChipRaw.chipComplete = true
 checkEqual(PowerFlowCalculator.evaluate(partialChipRaw).residualWatts, 5, "分项完整时保留余量")
+var deviceFlowRaw = PowerFlowRawSample()
+deviceFlowRaw.displayWatts = 3.4
+deviceFlowRaw.usbWatts = 1.7
+deviceFlowRaw.displayEstimatedWatts = 2.4
+deviceFlowRaw.usbEstimatedWatts = 3.1
+let deviceFlow = PowerFlowCalculator.evaluate(deviceFlowRaw)
+checkEqual(deviceFlow.displayWatts, 3.4, "显示功率原样透传")
+checkEqual(deviceFlow.usbWatts, 1.7, "外接设备总功率原样透传")
+checkEqual(deviceFlow.displayEstimatedWatts, 2.4, "显示功率推算值原样透传")
+checkEqual(deviceFlow.usbEstimatedWatts, 3.1, "外接设备推算值原样透传")
 checkEqual(PowerFlowFormat.watts(50.6), "50.6 W", "功率格式")
 checkEqual(PowerFlowFormat.signedWatts(-12.3), "−12.3 W", "带符号功率格式")
 checkEqual(PowerFlowFormat.watts(nil), "—", "空功率显示破折号")

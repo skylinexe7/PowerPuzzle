@@ -1,4 +1,5 @@
 import Foundation
+import CoreGraphics
 import IOKit
 import IOKit.ps
 
@@ -51,6 +52,8 @@ public struct PowerFlowRawSample: Equatable, Sendable {
     public var displayWatts: Double?
     public var usbWatts: Double?
     public var wifiWatts: Double?
+    public var displayEstimatedWatts: Double?
+    public var usbEstimatedWatts: Double?
     public var chipComplete: Bool = false
     public var chipPartial: Bool = false
     public var residualWatts: Double?
@@ -85,6 +88,8 @@ public struct PowerFlowSnapshot: Equatable, Sendable {
     public var displayWatts: Double?
     public var usbWatts: Double?
     public var wifiWatts: Double?
+    public var displayEstimatedWatts: Double?
+    public var usbEstimatedWatts: Double?
     public var residualWatts: Double?
     public var chipComplete: Bool
     public var chipPartial: Bool
@@ -184,6 +189,8 @@ public enum PowerFlowCalculator {
             displayWatts: raw.displayWatts,
             usbWatts: raw.usbWatts,
             wifiWatts: raw.wifiWatts,
+            displayEstimatedWatts: raw.displayEstimatedWatts,
+            usbEstimatedWatts: raw.usbEstimatedWatts,
             residualWatts: residual,
             chipComplete: raw.chipComplete,
             chipPartial: raw.chipPartial,
@@ -354,6 +361,8 @@ public final class PowerTelemetryReader {
         ])
         let wifi = Self.plausible(hasSMC ? smc?.read("wiPm") : nil, 0, 30)
         let usb = Self.usbOutWatts(battery.powerOutDetails) ?? Self.plausible(hasSMC ? smc?.read("PUSB") : nil, 0, 240)
+        let displayEstimate = Self.estimatedDisplayWatts()
+        let usbEstimate = Self.estimatedExternalUSBWatts()
         let temperature = Self.firstFinite([
             Self.plausible(hasSMC ? smc?.read("TB0T") : nil, 1, 100),
             Self.plausible(hasSMC ? smc?.read("TC0F") : nil, 1, 120)
@@ -383,6 +392,8 @@ public final class PowerTelemetryReader {
         sample.displayWatts = display
         sample.usbWatts = usb
         sample.wifiWatts = wifi
+        sample.displayEstimatedWatts = displayEstimate
+        sample.usbEstimatedWatts = usbEstimate
         sample.chipComplete = chipComplete
         sample.chipPartial = chipPartial
 
@@ -437,6 +448,66 @@ public final class PowerTelemetryReader {
             return abs(le - batteryVoltage) < 500
         }
         return false
+    }
+
+    private static func estimatedDisplayWatts() -> Double? {
+        guard internalDisplayIsActive() else { return 0 }
+        guard let brightness = internalDisplayBrightness() else { return nil }
+        return Swift.max(0.8, Swift.min(12.0, 0.8 + 7.2 * brightness))
+    }
+
+    private static func internalDisplayIsActive() -> Bool {
+        var count: UInt32 = 0
+        guard CGGetActiveDisplayList(0, nil, &count) == .success, count > 0 else { return false }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(count))
+        guard CGGetActiveDisplayList(count, &ids, &count) == .success else { return false }
+        return ids.prefix(Int(count)).contains { CGDisplayIsBuiltin($0) != 0 }
+    }
+
+    private static func internalDisplayBrightness() -> Double? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleBacklightDisplay"), &iterator) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iterator) }
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var properties: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let dict = properties?.takeRetainedValue() as? [String: Any],
+                  let parameters = dict["IODisplayParameters"] as? [String: Any],
+                  let brightness = parameters["brightness"] as? [String: Any],
+                  let value = (brightness["value"] as? NSNumber)?.doubleValue,
+                  let maximum = (brightness["max"] as? NSNumber)?.doubleValue,
+                  maximum > 0 else { continue }
+            return Swift.max(0, Swift.min(1, value / maximum))
+        }
+        return nil
+    }
+
+    /// 外接 USB 设备的粗略估算：仅在没有实测 PowerOutDetails/PUSB 时作为软件推算。
+    private static func estimatedExternalUSBWatts() -> Double? {
+        var iterator: io_iterator_t = 0
+        guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("IOUSBHostDevice"), &iterator) == KERN_SUCCESS else { return nil }
+        defer { IOObjectRelease(iterator) }
+        var total = 0.0
+        while case let service = IOIteratorNext(iterator), service != 0 {
+            defer { IOObjectRelease(service) }
+            var properties: Unmanaged<CFMutableDictionary>?
+            guard IORegistryEntryCreateCFProperties(service, &properties, kCFAllocatorDefault, 0) == KERN_SUCCESS,
+                  let dict = properties?.takeRetainedValue() as? [String: Any] else { continue }
+            let builtIn = (dict["Built-In"] as? NSNumber)?.boolValue ?? false
+            let nonRemovable = (dict["non-removable"] as? String)?.lowercased() == "yes"
+            if builtIn || nonRemovable { continue }
+            let deviceClass = (dict["bDeviceClass"] as? NSNumber)?.intValue ?? 0
+            let watts: Double
+            switch deviceClass {
+            case 3, 6, 7, 9: watts = 0.5
+            case 8: watts = 2.5
+            case 1, 239: watts = 1.0
+            default: watts = 1.0
+            }
+            total += watts
+        }
+        return total
     }
 
     private static func usbOutWatts(_ details: [[String: Any]]?) -> Double? {

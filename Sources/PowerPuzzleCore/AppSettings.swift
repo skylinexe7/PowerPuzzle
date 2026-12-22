@@ -82,6 +82,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
     public var lowBatteryWarningPercent: Int
     public var lowBatteryCriticalPercent: Int
     public var launchAtLogin: Bool
+    public var menuBarHoverOpen: Bool
+    public var screenHoldCustomMinutes: Int
+    public var lidHoldCustomMinutes: Int
     public var baseline: BaselineSnapshot?
     public var lastPermissionInstallAt: Date?
     public var fanControl: FanControlSettings
@@ -96,6 +99,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         lowBatteryWarningPercent: Int = 20,
         lowBatteryCriticalPercent: Int = 10,
         launchAtLogin: Bool = true,
+        menuBarHoverOpen: Bool = false,
+        screenHoldCustomMinutes: Int = 30,
+        lidHoldCustomMinutes: Int = 30,
         baseline: BaselineSnapshot? = nil,
         lastPermissionInstallAt: Date? = nil,
         fanControl: FanControlSettings = FanControlSettings()
@@ -107,6 +113,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         self.lowBatteryWarningPercent = lowBatteryWarningPercent
         self.lowBatteryCriticalPercent = lowBatteryCriticalPercent
         self.launchAtLogin = launchAtLogin
+        self.menuBarHoverOpen = menuBarHoverOpen
+        self.screenHoldCustomMinutes = HoldDuration.clampedCustomMinutes(screenHoldCustomMinutes)
+        self.lidHoldCustomMinutes = HoldDuration.clampedCustomMinutes(lidHoldCustomMinutes)
         self.baseline = baseline
         self.lastPermissionInstallAt = lastPermissionInstallAt
         self.fanControl = fanControl
@@ -121,6 +130,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         case lowBatteryWarningPercent
         case lowBatteryCriticalPercent
         case launchAtLogin
+        case menuBarHoverOpen
+        case screenHoldCustomMinutes
+        case lidHoldCustomMinutes
         case baseline
         case lastPermissionInstallAt
         case fanControl
@@ -135,6 +147,9 @@ public struct AppSettings: Codable, Equatable, Sendable {
         lowBatteryWarningPercent = try container.decodeIfPresent(Int.self, forKey: .lowBatteryWarningPercent) ?? 20
         lowBatteryCriticalPercent = try container.decodeIfPresent(Int.self, forKey: .lowBatteryCriticalPercent) ?? 10
         launchAtLogin = try container.decodeIfPresent(Bool.self, forKey: .launchAtLogin) ?? true
+        menuBarHoverOpen = try container.decodeIfPresent(Bool.self, forKey: .menuBarHoverOpen) ?? false
+        screenHoldCustomMinutes = try container.decodeIfPresent(Int.self, forKey: .screenHoldCustomMinutes) ?? 30
+        lidHoldCustomMinutes = try container.decodeIfPresent(Int.self, forKey: .lidHoldCustomMinutes) ?? 30
         baseline = try container.decodeIfPresent(BaselineSnapshot.self, forKey: .baseline)
         lastPermissionInstallAt = try container.decodeIfPresent(Date.self, forKey: .lastPermissionInstallAt)
         fanControl = try container.decodeIfPresent(FanControlSettings.self, forKey: .fanControl) ?? FanControlSettings()
@@ -143,6 +158,8 @@ public struct AppSettings: Codable, Equatable, Sendable {
 
     public mutating func sanitize() {
         lowBatteryWarningPercent = min(95, max(10, lowBatteryWarningPercent))
+        screenHoldCustomMinutes = HoldDuration.clampedCustomMinutes(screenHoldCustomMinutes)
+        lidHoldCustomMinutes = HoldDuration.clampedCustomMinutes(lidHoldCustomMinutes)
         lowBatteryCriticalPercent = min(90, max(1, lowBatteryCriticalPercent))
         if lowBatteryCriticalPercent > lowBatteryWarningPercent - 5 {
             lowBatteryCriticalPercent = max(1, lowBatteryWarningPercent - 5)

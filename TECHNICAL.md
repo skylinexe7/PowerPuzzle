@@ -4,11 +4,11 @@
 
 macOS 菜单栏常驻工具：把「供电 × 盖子 × 外接屏」拼成规则，按当前组合自动应用睡眠、关屏、网络唤醒策略，并专门处理合盖瞬间的电源决策。
 
-- 版本：1.0.0
-- 构建目标：macOS 14+，当前交付为 Intel x86_64
-- 已在 macOS 15.8.4（MacBookPro15,1）上构建和运行
+- 版本：1.1.3
+- 构建目标：macOS 14+，当前交付为 Universal（Intel x86_64 + Apple Silicon arm64）
+- 已在 macOS 15.8.4（MacBookPro15,1，Intel）上构建和运行；arm64 切片已交叉编译并合并，未在 Apple Silicon 实体机上验收
 - 本地自用，不联网、不收集数据、无第三方统计 SDK
-- 交付物：`dist/PowerPuzzle.app`、`dist/PowerPuzzle-1.0.0-x86_64.zip`、本文档、`TEST_RECORD.md`
+- 交付物：`dist/PowerPuzzle.app`、`dist/PowerPuzzle-1.1.3-universal.zip`、`RELEASE-v1.1.3.md`、本文档、`TEST_RECORD.md`
 
 ![主界面](docs/screenshots/strategy.png)
 
@@ -52,14 +52,15 @@ macOS 菜单栏常驻工具：把「供电 × 盖子 × 外接屏」拼成规则
 
 ### 临时保持（保持屏幕 / 合盖不睡眠）
 
-- 规则侧栏提供两项临时保持：**保持屏幕**、**合盖不睡眠**。每项可选 30 分钟、1 小时、2 小时、4 小时、不限时。
+- 规则侧栏提供两项临时保持：**保持屏幕**、**合盖不睡眠**。每项可选 30 分钟、1 小时、2 小时、4 小时、自定义 1–1440 分钟、不限时。
+- 自定义时长在选中后直接出现分钟输入框、回车/「应用」提交；输入值在 1–1440 范围夹紧，保持状态按分钟计算截止时间和进度。自定义分钟保存在配置的 `screenHoldCustomMinutes` / `lidHoldCustomMinutes` 中。
 - 保持屏幕通过 IOPMAssertion（防显示器闲置/防系统闲置）实现；合盖不睡眠通过电源断言与规则侧的全局禁睡配合实现。
 - 锁定中的保持会显示计时与进度条；定时到期、暂停、退出、权限组件丢失或低电量强制保护时自动释放，并在离开时恢复基准策略。
 - 保持功能依赖本地权限组件；版本不匹配或未安装时不可启用。
 
 ### 功率流
 
-- 主界面「功率流」页与菜单栏弹层显示本机实时功率流：适配器输入、电池充放电、整机负载、芯片分项和未计量功率。
+- 主界面「功率流」页与菜单栏弹层显示本机实时功率流：适配器输入、电池充放电、整机负载、芯片分项、显示器/外接设备和未计量功率。显示器与外接设备只在系统提供读数时显示真实值，否则显示「未提供」。功率流右上角的「软件推算」开关打开后，缺失值会用软件估算并带「≈」：内屏按当前亮度线性估算，外接设备按外接 USB 设备类别粗估；软件推算不是实测，外接显示器自身功耗仍无法读取。
 - 数据来自 `IOPowerSources`、`AppleSmartBattery` 和 `AppleSMC` 只读接口；功率流来源会标注「本机实测」或「读取中」。
 - 菜单栏弹层提供紧凑功率流与电池条，方便不打开主窗口查看。
 
@@ -123,6 +124,8 @@ macOS 在合盖瞬间就读取 `SleepDisabled` 和原生 clamshell 条件，等�
 菜单栏只显示 PowerPuzzle 的单色线条版图标（拼图轮廓 + 内嵌闪电），不显示应用名或状态文字；也不再随状态替换成笔记本、台式机、暂停或警告图标。暂停/合盖主机/需要处理等状态在悬停提示、弹层和主界面中显示。
 
 左键点开菜单栏图标显示 SwiftUI 弹层：当前规则、临时保持、紧凑功率流/电池、权限状态，以及底部固定的暂停 / 打开 / 退出操作。右键仍保留原生菜单作为兼容 fallback。
+
+设置中提供「鼠标悬停打开菜单栏面板」开关（默认关闭，配置键 `menuBarHoverOpen`）。开启后：鼠标进入状态栏图标并停留 0.3 秒自动打开弹层；弹层由悬停打开时，鼠标离开弹层超过 1.2 秒自动收起；通过点击打开的弹层不参与自动收起，仍由点击或点击外部关闭。手动点击关闭后，鼠标需离开图标再重新进入才会再次悬停打开。
 
 ![菜单栏线条版效果示意](docs/screenshots/menubar-icon.png)
 
@@ -243,7 +246,7 @@ Apple 的 IOPM.h 对 `kIOPMMessageClamshellStateChange` 的说明是：它作为
 
 | 内容 | 路径 |
 |---|---|
-| 应用 | `dist/PowerPuzzle.app`（压缩包 `dist/PowerPuzzle-1.0.0-x86_64.zip`） |
+| 应用 | `dist/PowerPuzzle.app`（压缩包 `dist/PowerPuzzle-1.1.3-universal.zip`） |
 | 配置（规则、设置、基准） | `~/Library/Application Support/PowerPuzzle/config.json`，权限 `0600` |
 | 日志 | `~/Library/Application Support/PowerPuzzle/Logs/powerpuzzle-YYYY-MM-DD.log` |
 | 心跳 | `~/Library/Application Support/PowerPuzzle/heartbeat` |
@@ -273,7 +276,7 @@ Apple 的 IOPM.h 对 `kIOPMMessageClamshellStateChange` 的说明是：它作为
 # 重新生成应用图标（可选，使用 Resources/AppIcon-1024.png）
 ./Scripts/generate-icon.sh
 
-# 构建 x86_64 应用、签名并打出 zip
+# 构建 Universal 应用、签名并打出 zip
 ./Scripts/build-app.sh
 
 # 自测（无需 Xcode / XCTest）
@@ -283,8 +286,8 @@ swift run --scratch-path /tmp/powerpuzzle-selftest PowerPuzzleSelfTest
 说明：
 
 - `build-app.sh` 使用 `--scratch-path "${TMPDIR}/powerpuzzle-build-release"`，因为本机 Command Line Tools 的 `dsymutil` 在 Desktop 路径上会挂起；构建脚本把中间产物放到临时目录，输出到项目 `dist/`。
-- 当前 SwiftPM 环境没有 XCTest 框架，测试实现为可执行自测程序 `PowerPuzzleSelfTest`，共 231 项断言。
-- 产物为 x86_64，不是通用二进制；在 Intel Mac 上可直接运行。
+- 当前 SwiftPM 环境没有 XCTest 框架，测试实现为可执行自测程序 `PowerPuzzleSelfTest`，共 250 项断言。
+- 产物为 Universal 二进制（x86_64 + arm64）：应用、helper 与 watchdog 均通过 `lipo` 合并。
 - 应用通过 ad-hoc 签名，未公证；分发方式仅为本地压缩包，不是 App Store 发布。
 - 源码结构：
   - `Sources/PowerPuzzleCore/`：模型、规则匹配/策略计划、低电量策略、助手协议、配置和日志；
@@ -343,7 +346,7 @@ rm -rf "/Applications/PowerPuzzle.app"
 如果应用已不在应用程序文件夹，把脚本路径替换成实际路径。
 
 **能否在 Apple 芯片 Mac 上运行？**  
-当前交付仅构建了 x86_64，Intel Mac 可直接运行；Apple 芯片 Mac 需要 Rosetta 转译，或者用本机工具链重新编译为 arm64/通用二进制。`Package.swift` 没有架构限制，重编即可。
+当前交付为 Universal 二进制，Intel 与 Apple Silicon 均可原生运行。Intel 侧已完成构建与功能验证；Apple Silicon 侧只完成 arm64 交叉编译、合并和 `lipo` 校验，未做实体机功能验收。风扇控制与 SMC 分项在 Apple Silicon 上是否可用取决于机型。
 
 ## 已知限制
 

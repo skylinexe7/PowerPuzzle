@@ -6,6 +6,7 @@ import PowerPuzzleCore
 struct PowerFlowCardView: View {
     @ObservedObject var model: AppModel
     var compact: Bool = false
+    @AppStorage("powerFlowSoftwareEstimate") private var softwareEstimate = false
 
     private var snapshot: PowerFlowSnapshot? { model.powerFlow }
 
@@ -15,7 +16,7 @@ struct PowerFlowCardView: View {
             if let snapshot {
                 VStack(alignment: .leading, spacing: compact ? 11 : 14) {
                     BatteryGaugeView(snapshot: snapshot)
-                    PowerFlowDiagramView(snapshot: snapshot, height: compact ? 180 : 220)
+                    PowerFlowDiagramView(snapshot: snapshot, height: compact ? 180 : 220, usesSoftwareEstimate: softwareEstimate)
                     PowerFlowMetricsView(snapshot: snapshot)
                     if compact {
                         compactChipLine(snapshot)
@@ -43,6 +44,13 @@ struct PowerFlowCardView: View {
                     .font(.system(size: 15, weight: .bold, design: .rounded))
             }
             Spacer(minLength: 6)
+            Toggle(isOn: $softwareEstimate) {
+                Text(compact ? "估算" : "软件推算")
+                    .font(.system(size: 10.5, weight: .semibold))
+            }
+            .toggleStyle(.switch)
+            .controlSize(.mini)
+            .help("没有系统读数时使用软件估算；有读数仍显示实测")
             HStack(spacing: 5) {
                 Circle()
                     .fill(snapshot == nil ? Color.secondary.opacity(0.45) : AppTheme.success)
@@ -268,8 +276,10 @@ private struct PowerFlowBand {
 private struct PowerFlowDiagramLayout {
     let nodes: [PowerFlowNode]
     let bands: [PowerFlowBand]
+    private let usesSoftwareEstimate: Bool
 
-    init(snapshot: PowerFlowSnapshot?, size: CGSize) {
+    init(snapshot: PowerFlowSnapshot?, size: CGSize, usesSoftwareEstimate: Bool = false) {
+        self.usesSoftwareEstimate = usesSoftwareEstimate
         guard let snapshot, size.width > 220, size.height > 120 else {
             nodes = []
             bands = []
@@ -284,6 +294,9 @@ private struct PowerFlowDiagramLayout {
         let centerWidth: CGFloat = 88
         let sideHeight: CGFloat = 46
         let centerHeight: CGFloat = 58
+        let rightNodeHeight: CGFloat = height < 200 ? 34 : 40
+        let rightSpacing: CGFloat = height < 200 ? 4 : 7
+        let rightStackHeight = 4 * rightNodeHeight + 3 * rightSpacing
 
         let adapter = snapshot.externalConnected ? (snapshot.adapterWatts ?? 0) : 0
         let battery = snapshot.batteryWatts ?? 0
@@ -294,8 +307,14 @@ private struct PowerFlowDiagramLayout {
         let adapterToMac = charging ? max(0, adapter - charge) : adapter
         let system = max(snapshot.systemWatts ?? 0, 0)
         let chip = max(0, snapshot.chipTotalWatts ?? 0)
+        let displayUseEstimate = snapshot.displayWatts == nil && usesSoftwareEstimate && snapshot.displayEstimatedWatts != nil
+        let externalUseEstimate = snapshot.usbWatts == nil && usesSoftwareEstimate && snapshot.usbEstimatedWatts != nil
+        let display = max(0, (displayUseEstimate ? snapshot.displayEstimatedWatts : snapshot.displayWatts) ?? 0)
+        let external = max(0, (externalUseEstimate ? snapshot.usbEstimatedWatts : snapshot.usbWatts) ?? 0)
+        let displayDashed = displayUseEstimate || snapshot.displayWatts == nil
+        let externalDashed = externalUseEstimate || snapshot.usbWatts == nil
         let residual = max(0, snapshot.residualWatts ?? 0)
-        let peak = max(1, max(system, max(adapter, max(abs(battery), chip))))
+        let peak = max(1, max(system, max(adapter, max(abs(battery), max(chip, max(display, external))))))
         let scale = min(0.42, 28 / peak)
 
         func thickness(_ value: Double?) -> CGFloat {
@@ -309,6 +328,19 @@ private struct PowerFlowDiagramLayout {
         let hasBatterySource = discharging
         let adapterY = (hasAdapter && hasBatterySource) ? macY - 27 : macY
         let batteryY = (hasAdapter && hasBatterySource) ? macY + 27 : macY
+        let rightUpper = 4 + rightStackHeight / 2
+        let rightLower = height - 4 - rightStackHeight / 2
+        let rightCenterY = rightUpper <= rightLower
+            ? Swift.min(Swift.max(macY, rightUpper), rightLower)
+            : height / 2
+        let rightStep = rightNodeHeight + rightSpacing
+        let rightFirstCenter = rightCenterY - rightStackHeight / 2 + rightNodeHeight / 2
+        let rightCenters: [CGFloat] = [
+            rightFirstCenter,
+            rightFirstCenter + rightStep,
+            rightFirstCenter + rightStep * 2,
+            rightFirstCenter + rightStep * 3
+        ]
 
         var builtNodes: [PowerFlowNode] = []
         var builtBands: [PowerFlowBand] = []
@@ -374,9 +406,35 @@ private struct PowerFlowDiagramLayout {
                 : "未读取",
             icon: "cpu",
             color: AppTheme.display,
-            center: CGPoint(x: rightX, y: macY - 27),
-            size: CGSize(width: leftWidth, height: sideHeight),
+            center: CGPoint(x: rightX, y: rightCenters[0]),
+            size: CGSize(width: leftWidth, height: rightNodeHeight),
             dashed: !snapshot.chipComplete,
+            prominent: false
+        ))
+        builtNodes.append(PowerFlowNode(
+            id: "display",
+            title: "显示器",
+            value: snapshot.displayWatts.map { PowerFlowFormat.watts($0) }
+                ?? (displayUseEstimate ? snapshot.displayEstimatedWatts.map { "≈ \(PowerFlowFormat.watts($0))" } : nil)
+                ?? "未提供",
+            icon: "display",
+            color: AppTheme.lid,
+            center: CGPoint(x: rightX, y: rightCenters[1]),
+            size: CGSize(width: leftWidth, height: rightNodeHeight),
+            dashed: displayDashed,
+            prominent: false
+        ))
+        builtNodes.append(PowerFlowNode(
+            id: "external",
+            title: "外接设备",
+            value: snapshot.usbWatts.map { PowerFlowFormat.watts($0) }
+                ?? (externalUseEstimate ? snapshot.usbEstimatedWatts.map { "≈ \(PowerFlowFormat.watts($0))" } : nil)
+                ?? "未提供",
+            icon: "cable.connector",
+            color: AppTheme.success,
+            center: CGPoint(x: rightX, y: rightCenters[2]),
+            size: CGSize(width: leftWidth, height: rightNodeHeight),
+            dashed: externalDashed,
             prominent: false
         ))
         builtNodes.append(PowerFlowNode(
@@ -385,8 +443,8 @@ private struct PowerFlowDiagramLayout {
             value: snapshot.residualDisplay,
             icon: "ellipsis",
             color: .secondary,
-            center: CGPoint(x: rightX, y: macY + 27),
-            size: CGSize(width: leftWidth, height: sideHeight),
+            center: CGPoint(x: rightX, y: rightCenters[3]),
+            size: CGSize(width: leftWidth, height: rightNodeHeight),
             dashed: true,
             prominent: false
         ))
@@ -434,20 +492,23 @@ private struct PowerFlowDiagramLayout {
         }
 
         let chipBand = chip > 0 ? min(chip, system > 0 ? system * 0.96 : chip) : 0
-        builtBands.append(PowerFlowBand(
-            start: CGPoint(x: macRight, y: macY - 8),
-            end: CGPoint(x: rightEdge, y: macY - 27),
-            thickness: chipBand > 0 ? thickness(chipBand) : 4,
-            color: AppTheme.display,
-            dashed: !snapshot.chipComplete || chipBand <= 0
-        ))
-        builtBands.append(PowerFlowBand(
-            start: CGPoint(x: macRight, y: macY + 8),
-            end: CGPoint(x: rightEdge, y: macY + 27),
-            thickness: residual > 0 ? thickness(residual) : 4,
-            color: .secondary,
-            dashed: true
-        ))
+        let displayBand = display > 0 ? min(display, system > 0 ? system * 0.96 : display) : 0
+        let externalBand = external > 0 ? min(external, system > 0 ? system * 0.96 : external) : 0
+        let rightBandSpecs: [(index: Int, value: Double, color: Color, startY: CGFloat, dashed: Bool)] = [
+            (0, chipBand, AppTheme.display, -10, !snapshot.chipComplete || chipBand <= 0),
+            (1, displayBand, AppTheme.lid, -3, displayDashed || displayBand <= 0),
+            (2, externalBand, AppTheme.success, 4, externalDashed || externalBand <= 0),
+            (3, residual, .secondary, 10, true)
+        ]
+        for spec in rightBandSpecs {
+            builtBands.append(PowerFlowBand(
+                start: CGPoint(x: macRight, y: macY + spec.startY),
+                end: CGPoint(x: rightEdge, y: rightCenters[spec.index]),
+                thickness: spec.value > 0 ? thickness(spec.value) : 4,
+                color: spec.color,
+                dashed: spec.dashed
+            ))
+        }
 
         nodes = builtNodes
         bands = builtBands
@@ -457,13 +518,14 @@ private struct PowerFlowDiagramLayout {
 private struct PowerFlowDiagramView: View {
     let snapshot: PowerFlowSnapshot?
     let height: CGFloat
+    let usesSoftwareEstimate: Bool
 
     var body: some View {
         if snapshot == nil {
             EmptyView()
         } else {
             GeometryReader { geometry in
-                let layout = PowerFlowDiagramLayout(snapshot: snapshot, size: geometry.size)
+                let layout = PowerFlowDiagramLayout(snapshot: snapshot, size: geometry.size, usesSoftwareEstimate: usesSoftwareEstimate)
                 ZStack {
                     Canvas { context, _ in
                         for band in layout.bands {
@@ -513,7 +575,13 @@ private struct PowerFlowDiagramView: View {
 
     private var accessibilityText: String {
         guard let snapshot else { return "功率流读取中" }
-        return "功率流：适配器 \(snapshot.adapterDisplay)，电池 \(snapshot.batteryDisplay)，整机 \(snapshot.systemDisplay)，芯片 \(snapshot.chipPartial ? "部分读数" : "未读取")，未计量 \(snapshot.residualDisplay)"
+        let displayText = snapshot.displayWatts.map { PowerFlowFormat.watts($0) }
+            ?? (usesSoftwareEstimate ? snapshot.displayEstimatedWatts.map { "≈ \(PowerFlowFormat.watts($0))" } : nil)
+            ?? "未提供"
+        let externalText = snapshot.usbWatts.map { PowerFlowFormat.watts($0) }
+            ?? (usesSoftwareEstimate ? snapshot.usbEstimatedWatts.map { "≈ \(PowerFlowFormat.watts($0))" } : nil)
+            ?? "未提供"
+        return "功率流：适配器 \(snapshot.adapterDisplay)，电池 \(snapshot.batteryDisplay)，整机 \(snapshot.systemDisplay)，芯片 \(snapshot.chipPartial ? "部分读数" : "未读取")，显示器 \(displayText)，外接设备 \(externalText)，未计量 \(snapshot.residualDisplay)"
     }
 }
 
@@ -605,6 +673,8 @@ struct PowerFlowInfoCard: View {
             )
             infoLine("适配器输入来自 SMC PSTR；电池功率为 SMC 电流 × 电压；整机功率由输入减去电池功率，或由电池放电功率推算。")
             infoLine("芯片分项来自 SMC 的 CPU 封装、核显与独显读数。Intel 平台不提供神经引擎和内存能量通道。")
+            infoLine("显示器功率来自 SMC 显示功率键；外接设备来自 AppleSmartBattery PowerOutDetails / SMC PUSB。系统没有提供读数时显示「未提供」。")
+            infoLine("软件推算：内屏按当前亮度线性估算（0.8 W + 7.2 W × 亮度）；外接设备在没有实测时按外接 USB 设备类别粗估（HID/集线器 0.5 W、存储 2.5 W、其他 1 W）。开启后值前带「≈」，不是实测；外接显示器自身功耗 Mac 侧无法读取。")
             infoLine("分项不全时不计算未计量余量；界面中的「≥」表示该分项是部分读数。")
             infoLine("本应用不联网、不上传遥测，也不会为了显示功率流读取进程信息。")
         }

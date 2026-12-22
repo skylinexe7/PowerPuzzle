@@ -497,6 +497,22 @@ public final class FanController {
     }
 }
 
+// MARK: - 诊断探针
+
+/// 只读诊断：用于确认本机 SMC 是否暴露特定功率键。不参与正常控制流程。
+public enum SMCKeyProbe {
+    public static func read(_ keys: [String]) -> [String: Double] {
+        guard let device = FanSMCDevice() else { return [:] }
+        var result: [String: Double] = [:]
+        for key in keys {
+            if let value = device.read(key) {
+                result[key] = value
+            }
+        }
+        return result
+    }
+}
+
 // MARK: - AppleSMC 访问
 
 private final class FanSMCDevice {

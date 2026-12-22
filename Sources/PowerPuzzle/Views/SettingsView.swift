@@ -14,6 +14,7 @@ struct SettingsView: View {
                 VStack(alignment: .leading, spacing: 14) {
                     lowBatterySection
                     startupSection
+                    menuBarSection
                     permissionSection
                     baselineSection
                     aboutSection
@@ -36,7 +37,7 @@ struct SettingsView: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text("设置")
                     .font(.system(size: 20, weight: .bold, design: .rounded))
-                Text("低电量保护、启动后台项、本地权限组件与系统基准。")
+                Text("低电量保护、启动后台项、菜单栏、本地权限组件与系统基准。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -241,6 +242,41 @@ struct SettingsView: View {
                     .foregroundStyle(AppTheme.danger)
                     .fixedSize(horizontal: false, vertical: true)
             }
+        }
+        .cardStyle(radius: 17, padding: 16)
+    }
+
+    // MARK: 菜单栏
+
+    private var menuBarSection: some View {
+        VStack(alignment: .leading, spacing: 11) {
+            SectionHeading(
+                title: "菜单栏",
+                subtitle: "点击打开，或让鼠标悬停自动打开面板。",
+                icon: "menubar.rectangle",
+                tint: AppTheme.info
+            )
+
+            Toggle(isOn: Binding(
+                get: { model.settings.menuBarHoverOpen },
+                set: { model.setMenuBarHoverOpen($0) }
+            )) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("鼠标悬停打开菜单栏面板")
+                        .font(.system(size: 12.5, weight: .semibold))
+                    Text("停留 0.3 秒自动打开；焦点离开面板 1.2 秒后自动收起。点击打开的面板仍由点击关闭。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .toggleStyle(.switch)
+            .controlSize(.small)
+
+            Text("关闭时只响应点击；右键始终保留原生菜单。")
+                .font(.system(size: 10.5))
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .cardStyle(radius: 17, padding: 16)
     }

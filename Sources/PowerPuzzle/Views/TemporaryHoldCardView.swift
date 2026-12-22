@@ -85,10 +85,13 @@ struct TemporaryHoldCardView: View {
     private func holdRow(_ mode: TemporaryHoldMode) -> some View {
         let hold = mode == .screen ? model.screenHold : model.lidHold
         let selected = mode == .screen ? model.selectedScreenDuration : model.selectedLidDuration
+        let customMinutes = mode == .screen ? model.screenCustomMinutes : model.lidCustomMinutes
+        let selectedCustomMinutes = selected == .custom ? customMinutes : nil
         let isOn = hold != nil
         let enabled = model.canUseTemporaryHolds
 
-        HStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
             ZStack {
                 Circle()
                     .fill(mode.tint.opacity(isOn ? 0.18 : 0.10))
@@ -119,10 +122,11 @@ struct TemporaryHoldCardView: View {
                             model.selectLidDuration(duration)
                         }
                     } label: {
+                        let title = duration == .custom ? "自定义" : duration.title
                         if selected == duration {
-                            Label(duration.title, systemImage: "checkmark")
+                            Label(title, systemImage: "checkmark")
                         } else {
-                            Text(duration.title)
+                            Text(title)
                         }
                     }
                 }
@@ -135,7 +139,7 @@ struct TemporaryHoldCardView: View {
             } label: {
                 HStack(spacing: 4) {
                     Image(systemName: "clock")
-                    Text(selected.compactTitle)
+                    Text(selected.compactTitle(customMinutes: selectedCustomMinutes))
                 }
                 .font(.system(size: 11, weight: .semibold))
                 .foregroundStyle(enabled ? .secondary : .tertiary)
@@ -146,8 +150,8 @@ struct TemporaryHoldCardView: View {
             .menuStyle(.borderlessButton)
             .fixedSize()
             .disabled(!enabled)
-            .help("选择保持时长；选择后立即开始，已开启时会重新计时")
-            .accessibilityLabel("\(mode.title)定时，当前 \(selected.title)")
+            .help("选择保持时长；选择后立即开始，已开启时会重新计时；自定义 1–1440 分钟")
+            .accessibilityLabel("\(mode.title)定时，当前 \(selected.title(customMinutes: selectedCustomMinutes))")
 
             HoldSwitch(
                 isOn: isOn,
@@ -162,6 +166,11 @@ struct TemporaryHoldCardView: View {
                     model.setLidHoldActive(!isOn)
                 }
             }
+            }
+
+            if selected == .custom {
+                CustomDurationEditor(model: model, mode: mode, enabled: enabled)
+            }
         }
         .padding(.vertical, 2)
     }
@@ -171,6 +180,72 @@ struct TemporaryHoldCardView: View {
         if hold.isUnlimited { return "不限时" }
         guard let remaining = hold.remaining(at: model.holdClock) else { return "不限时" }
         return "剩余 \(HoldTimeFormatter.remainingText(remaining))"
+    }
+}
+
+struct CustomDurationEditor: View {
+    @ObservedObject var model: AppModel
+    let mode: TemporaryHoldMode
+    let enabled: Bool
+    @State private var minutesText = ""
+    @State private var hint: String?
+
+    private var currentMinutes: Int {
+        mode == .screen ? model.screenCustomMinutes : model.lidCustomMinutes
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 6) {
+                Text("自定义")
+                TextField("分钟", text: $minutesText)
+                    .frame(width: 58)
+                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .disabled(!enabled)
+                    .onSubmit { apply() }
+                    .help("输入 1–1440 分钟，按回车或点「应用」生效")
+                Text("分钟")
+                Button("应用") { apply() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.mini)
+                    .disabled(!enabled)
+                Text("1–1440")
+            }
+            if let hint {
+                Text(hint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(AppTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .font(.system(size: 10.5))
+        .foregroundStyle(.secondary)
+        .padding(.leading, 42)
+        .onAppear { minutesText = String(currentMinutes) }
+        .onChange(of: currentMinutes) { _, newValue in
+            minutesText = String(newValue)
+        }
+        .onChange(of: minutesText) { _, _ in
+            hint = nil
+        }
+    }
+
+    private func apply() {
+        let trimmed = minutesText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let raw = Int(trimmed) else {
+            hint = "请输入 1–1440 的整数分钟"
+            return
+        }
+        let clamped = HoldDuration.clampedCustomMinutes(raw)
+        if mode == .screen {
+            model.setScreenCustomMinutes(clamped)
+        } else {
+            model.setLidCustomMinutes(clamped)
+        }
+        minutesText = String(clamped)
+        hint = raw == clamped ? nil : "已夹紧为 \(clamped) 分钟"
     }
 }
 

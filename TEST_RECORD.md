@@ -1,19 +1,19 @@
 # 测试记录
 
-- 测试日期：2026-12-21
+- 测试日期：2026-12-22
 - 测试机：MacBookPro15,1（Intel）
 - 系统：macOS 15.8.4，Build 24H326
-- 架构：x86_64
+- 架构：Universal（x86_64 + arm64）；Build 5；功能运行验证使用 x86_64 切片
 - 工具链：Apple Swift 5.10（Command Line Tools；本机没有 Xcode）
 - 测试方式：黑盒运行打包后的 `dist/PowerPuzzle.app`，以及独立自测程序 `PowerPuzzleSelfTest`
 
 ## 结论摘要
 
-- 已完成：x86_64 构建、ad-hoc 签名、应用启动、无权限路径、配置与日志、helper 协议校验、策略计划（8 种组合、预置、预演、暂停、低电量策略）、临时保持、功率流、Builder 页脚、风扇策略/遥测、自定义 RPM 与空闲资源测试。
+- 已完成：Universal 构建（x86_64 + arm64）、ad-hoc 签名、应用启动、无权限路径、配置与日志、helper 协议校验、策略计划（8 种组合、预置、预演、暂停、低电量策略）、临时保持（含自定义 1 分钟输入/应用/自动到期）、功率流、Builder 页脚、风扇策略/遥测、自定义 RPM 与空闲资源测试。
 - 已通过界面自动化验证：暂停/恢复、日志面板、设置面板、规则编辑保存、通过辅助功能入口新建/自动匹配已有规则、删除规则、启用/停用规则、直接以可执行文件方式启动（模拟 LaunchAgent 启动）、单实例保护、正常退出。
-- 尚未执行：需要管理员密码的助手版本 3 重装、真实 `pmset`/SMC 写入、真实合盖/拔插电源/拔插显示器、真实低电量通知与强制睡眠、看门狗对 `disablesleep`/风扇的真实恢复、系统重启后的登录自启。
+- 已完成：助手版本 3 安装并自检通过，应用启动匹配执行日志显示成功。尚未专门验收：每风扇自定义 RPM 的真实 SMC 写入、真实合盖/拔插电源/拔插显示器、真实低电量通知与强制睡眠、看门狗对 `disablesleep`/风扇的恢复、系统重启后的登录自启。
 - 未能进行真实指针拖拽：本机测试会话处于锁屏状态，辅助功能接口可用，但合成鼠标事件没有送达应用。拖拽代码已实现并编译；拼图流程的状态机、投放后的保存/编辑/删除通过辅助功能入口和按钮验证。
-- 说明：本文档保留了早期版本的黑盒用例；其中「组合冲突提示」已被当前版本的「重复组合自动匹配并载入已有规则」取代。当前行为以 README 和 231 项自测为准。
+- 说明：本文档保留了早期版本的黑盒用例；其中「组合冲突提示」已被当前版本的「重复组合自动匹配并载入已有规则」取代。当前行为以 README 和 250 项自测为准。
 
 ## 测试环境限制与隔离方式
 
@@ -97,8 +97,8 @@ $ pgrep -fl PowerPuzzle
 结果：退出码 0。
 
 - `dist/PowerPuzzle.app` 存在。
-- `dist/PowerPuzzle-1.0.0-x86_64.zip` 存在。
-- 三个可执行文件都是 `Mach-O 64-bit executable x86_64`：
+- `dist/PowerPuzzle-1.1.3-universal.zip` 存在。
+- 三个可执行文件均为 Universal（`lipo -info` 显示 `x86_64 arm64`）：
   - `Contents/MacOS/PowerPuzzle`
   - `Contents/Helpers/powerpuzzle-helper`
   - `Contents/Helpers/PowerPuzzleWatchdog`
@@ -114,13 +114,13 @@ $ pgrep -fl PowerPuzzle
 - 压缩包 SHA-256：
 
   ```text
-  01b2fe9bf3652846b0b7a49f77ad2fdbc667df981e8a34be7b7c292b5f48cbfe  dist/PowerPuzzle-1.0.0-x86_64.zip
+  7de128201319b5a5aa74916b1b33f321b9e148e628dc51ab4856c068fdff4deb  dist/PowerPuzzle-1.1.3-universal.zip
   ```
 
 - 安装/卸载/构建/图标脚本通过 `bash -n` 语法检查。
 - 图标 `Resources/AppIcon.icns` 已生成并打包含入应用。
 
-## 自动化逻辑自测：231 项全部通过
+## 自动化逻辑自测：250 项全部通过
 
 命令：
 
@@ -132,7 +132,7 @@ swift build --scratch-path /tmp/ppselftest --product PowerPuzzleSelfTest
 结果：
 
 ```text
-全部通过：231 项
+全部通过：250 项
 ```
 
 覆盖分组：
@@ -146,8 +146,10 @@ swift build --scratch-path /tmp/ppselftest --product PowerPuzzleSelfTest
 | 草稿与拖拽标识 | 三块积木标识解析、拼满、默认策略、移除 |
 | 特权助手协议与参数范围 | 合法 apply 解码与 3 条准确命令；越界、负数、未知键、布尔伪装整数、非法操作均拒绝 |
 | pmset 解析、配置与日志 | `pmset -g custom` / `pmset -g` 解析、配置读写与权限、非法规则值回退、日志写入/读回/7 天清理 |
-| 临时保持、功率流与 Builder | 保持时长/进度/到期；功率流模式与余量；Builder 资源存在性（主应用构建检查） |
+| 临时保持、功率流与 Builder | 保持时长/进度/到期；自定义时长 1–1440 分钟夹紧与截止/进度/到期；功率流模式与余量；显示器/外接设备实测与软件推算值原样透传；Builder 资源存在性（主应用构建检查） |
 | 风扇策略与 SMC 遥测 | 5 档温度触发/6 档转速（含每风扇自定义 RPM）、阈值、2°C 回差、常开、默认/暂停/关闭恢复自动；实际风扇温度与转速范围；助手协议 3 与版本升级提示 |
+| 菜单栏设置 | `menuBarHoverOpen` 持久化解码；旧配置缺少该键时默认关闭 |
+| 自定义保持设置 | `screenHoldCustomMinutes` / `lidHoldCustomMinutes` 持久化、1–1440 夹紧；旧配置默认 30 |
 
 特例断言（摘要）：
 
@@ -157,7 +159,7 @@ swift build --scratch-path /tmp/ppselftest --product PowerPuzzleSelfTest
 - 电池 + 合盖 + 无外接屏（改为永不）：`-b sleep 0`，`-a disablesleep 1`；开盖状态预演为「永不睡眠（靠全局禁用睡眠）」并提示装包前暂停。
 - 暂停：两套电源配置均恢复基准，`disablesleep=0`。
 - 低电量：电量 15% 且策略阻止睡眠 → 预警；电量 9% → 强制；已强制时电量 12% → 不重复触发；电量 16% → 解除；接上电源 → 解除。
-- 协议校验：非法输入均抛错（包括 `"sleep": true`、`"sleepDisabled": 1`、未知字段、`runShell` 操作等）；新增 `setFan` 仅接受五个档位，缺失/非法档位与多余设置均拒绝。
+- 协议校验：非法输入均抛错（包括 `"sleep": true`、`"sleepDisabled": 1`、未知字段、`runShell` 操作等）；新增 `setFan` 仅接受百分比档位或每风扇自定义目标；缺失/非法档位、重复风扇、未知字段、超范围与多余设置均拒绝。
 - 风扇策略：60°C 阈值在 59.9°C 保持自动、60°C 强制 50%、58.5°C 回差内保持、57.9°C 恢复自动；常开无需温度即强制 100%；常开 + 默认仍为自动；暂停/关闭恢复自动。
 - 本机风扇遥测：读取到 2 个风扇、约 62–66°C CPU/GPU 温度，风扇实际/目标/最小/最大转速与 F0Md/F1Md 手动模式可读。
 
@@ -194,7 +196,7 @@ $ printf '%s' '{"op":"ping"}' | dist/PowerPuzzle.app/Contents/Helpers/powerpuzzl
 
 ```text
 [配置] 首次启动：已创建默认规则与配置文件
-[启动] PowerPuzzle 启动（1.0.0，x86_64）
+[启动] PowerPuzzle 启动（1.1.3，x86_64）
 [状态] 初始状态：插电 · 合盖 · 有外接屏；电池 100%；系统合盖是否导致睡眠：否
 [状态] AppleClamshellCausesSleep = 否
 [权限] 尚未安装本地权限组件，规则暂不会改动系统电源设置

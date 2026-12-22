@@ -6,7 +6,15 @@ public enum HoldDuration: String, Codable, CaseIterable, Identifiable, Sendable 
     case hour1
     case hour2
     case hour4
+    case custom
     case unlimited
+
+    /// 自定义时长的允许范围（分钟）。
+    public static let customMinutesRange = 1...1440
+
+    public static func clampedCustomMinutes(_ minutes: Int) -> Int {
+        Swift.min(customMinutesRange.upperBound, Swift.max(customMinutesRange.lowerBound, minutes))
+    }
 
     public var id: String { rawValue }
 
@@ -16,7 +24,7 @@ public enum HoldDuration: String, Codable, CaseIterable, Identifiable, Sendable 
         case .hour1: return 60 * 60
         case .hour2: return 2 * 60 * 60
         case .hour4: return 4 * 60 * 60
-        case .unlimited: return nil
+        case .custom, .unlimited: return nil
         }
     }
 
@@ -26,6 +34,7 @@ public enum HoldDuration: String, Codable, CaseIterable, Identifiable, Sendable 
         case .hour1: return "1 小时"
         case .hour2: return "2 小时"
         case .hour4: return "4 小时"
+        case .custom: return "自定义"
         case .unlimited: return "不限"
         }
     }
@@ -36,8 +45,24 @@ public enum HoldDuration: String, Codable, CaseIterable, Identifiable, Sendable 
         case .hour1: return "1h"
         case .hour2: return "2h"
         case .hour4: return "4h"
+        case .custom: return "自定义"
         case .unlimited: return "∞"
         }
+    }
+
+    /// 自定义时长的展示文案；非自定义时退回固定标题。
+    public func title(customMinutes: Int?) -> String {
+        if self == .custom, let customMinutes {
+            return "自定义（\(customMinutes) 分钟）"
+        }
+        return title
+    }
+
+    public func compactTitle(customMinutes: Int?) -> String {
+        if self == .custom, let customMinutes {
+            return "\(customMinutes)m"
+        }
+        return compactTitle
     }
 }
 
@@ -45,34 +70,49 @@ public enum HoldDuration: String, Codable, CaseIterable, Identifiable, Sendable 
 public struct TemporaryHoldState: Equatable, Sendable {
     public var startedAt: Date
     public var duration: HoldDuration
+    public var customMinutes: Int?
 
-    public init(startedAt: Date = Date(), duration: HoldDuration) {
+    public init(startedAt: Date = Date(), duration: HoldDuration, customMinutes: Int? = nil) {
         self.startedAt = startedAt
         self.duration = duration
+        self.customMinutes = customMinutes
+    }
+
+    /// 自定义时长按分钟计算；固定时长走 HoldDuration.seconds。
+    public var durationSeconds: TimeInterval? {
+        if duration == .custom {
+            guard let customMinutes else { return nil }
+            return TimeInterval(HoldDuration.clampedCustomMinutes(customMinutes)) * 60
+        }
+        return duration.seconds
+    }
+
+    public var durationTitle: String {
+        duration.title(customMinutes: customMinutes)
     }
 
     public var endsAt: Date? {
-        duration.seconds.map { startedAt.addingTimeInterval($0) }
+        durationSeconds.map { startedAt.addingTimeInterval($0) }
     }
 
     public var isUnlimited: Bool {
-        duration.seconds == nil
+        durationSeconds == nil
     }
 
     public func remaining(at date: Date = Date()) -> TimeInterval? {
-        guard let seconds = duration.seconds else { return nil }
+        guard let seconds = durationSeconds else { return nil }
         let elapsed = date.timeIntervalSince(startedAt)
         return max(0, seconds - elapsed)
     }
 
     public func isExpired(at date: Date = Date()) -> Bool {
-        guard let seconds = duration.seconds else { return false }
+        guard let seconds = durationSeconds else { return false }
         return date.timeIntervalSince(startedAt) >= seconds
     }
 
     /// 剩余比例，1 表示刚开始，0 表示已到期。不限时返回 nil。
     public func remainingProgress(at date: Date = Date()) -> Double? {
-        guard let seconds = duration.seconds, seconds > 0 else { return nil }
+        guard let seconds = durationSeconds, seconds > 0 else { return nil }
         let elapsed = date.timeIntervalSince(startedAt)
         return min(1, max(0, 1 - elapsed / seconds))
     }
