@@ -4,11 +4,11 @@
 
 macOS 菜单栏常驻工具：把「供电 × 盖子 × 外接屏」拼成规则，按当前组合自动应用睡眠、关屏、网络唤醒策略，并专门处理合盖瞬间的电源决策。
 
-- 版本：1.1.3
+- 版本：1.1.4
 - 构建目标：macOS 14+，当前交付为 Universal（Intel x86_64 + Apple Silicon arm64）
 - 已在 macOS 15.8.4（MacBookPro15,1，Intel）上构建和运行；arm64 切片已交叉编译并合并，未在 Apple Silicon 实体机上验收
 - 本地自用，不联网、不收集数据、无第三方统计 SDK
-- 交付物：`dist/PowerPuzzle.app`、`dist/PowerPuzzle-1.1.3-universal.zip`、`RELEASE-v1.1.3.md`、本文档、`TEST_RECORD.md`
+- 交付物：`dist/PowerPuzzle.app`、`dist/PowerPuzzle-1.1.4-universal.zip`、`RELEASE-v1.1.4.md`、本文档、`TEST_RECORD.md`
 
 ![主界面](docs/screenshots/strategy.png)
 
@@ -71,6 +71,7 @@ macOS 菜单栏常驻工具：把「供电 × 盖子 × 外接屏」拼成规则
 - 「默认」始终等于系统自动；「常开」会持续强制所选转速。百分比档位按每个风扇各自的最小–最大转速区间换算；自定义档位每个风扇使用自己的 RPM，互不同步。
 - 风扇读写通过本机 AppleSMC；写入由本地权限组件执行。**本版本将助手协议升级到 3，需要在应用提示「重新安装」时授权一次**。未启用风扇控制时，应用不会改动系统或其他工具当前的风扇设置；暂停、退出或心跳中断时，仅已接管的风扇恢复系统自动。
 - 当前测试验证了风扇/温度读取、40/50/60/80 与 25/50/75/100 的档位和策略回差、自定义 RPM 每风扇目标与协议校验；SMC 自定义写入需要重新安装新版助手后执行。
+- 自定义 RPM 输入框在输入过程中不夹紧；按回车或点「确认」后才按该风扇的最小–最大 RPM 检查并夹紧，超界时显示提示。
 
 ![风扇控制](docs/screenshots/custom-rpm.png)
 
@@ -246,7 +247,7 @@ Apple 的 IOPM.h 对 `kIOPMMessageClamshellStateChange` 的说明是：它作为
 
 | 内容 | 路径 |
 |---|---|
-| 应用 | `dist/PowerPuzzle.app`（压缩包 `dist/PowerPuzzle-1.1.3-universal.zip`） |
+| 应用 | `dist/PowerPuzzle.app`（压缩包 `dist/PowerPuzzle-1.1.4-universal.zip`） |
 | 配置（规则、设置、基准） | `~/Library/Application Support/PowerPuzzle/config.json`，权限 `0600` |
 | 日志 | `~/Library/Application Support/PowerPuzzle/Logs/powerpuzzle-YYYY-MM-DD.log` |
 | 心跳 | `~/Library/Application Support/PowerPuzzle/heartbeat` |

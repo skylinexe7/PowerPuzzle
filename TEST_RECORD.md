@@ -3,7 +3,7 @@
 - 测试日期：2026-12-22
 - 测试机：MacBookPro15,1（Intel）
 - 系统：macOS 15.8.4，Build 24H326
-- 架构：Universal（x86_64 + arm64）；Build 5；功能运行验证使用 x86_64 切片
+- 架构：Universal（x86_64 + arm64）；Build 7；功能运行验证使用 x86_64 切片
 - 工具链：Apple Swift 5.10（Command Line Tools；本机没有 Xcode）
 - 测试方式：黑盒运行打包后的 `dist/PowerPuzzle.app`，以及独立自测程序 `PowerPuzzleSelfTest`
 
@@ -97,7 +97,7 @@ $ pgrep -fl PowerPuzzle
 结果：退出码 0。
 
 - `dist/PowerPuzzle.app` 存在。
-- `dist/PowerPuzzle-1.1.3-universal.zip` 存在。
+- `dist/PowerPuzzle-1.1.4-universal.zip` 存在。
 - 三个可执行文件均为 Universal（`lipo -info` 显示 `x86_64 arm64`）：
   - `Contents/MacOS/PowerPuzzle`
   - `Contents/Helpers/powerpuzzle-helper`
@@ -114,7 +114,7 @@ $ pgrep -fl PowerPuzzle
 - 压缩包 SHA-256：
 
   ```text
-  7de128201319b5a5aa74916b1b33f321b9e148e628dc51ab4856c068fdff4deb  dist/PowerPuzzle-1.1.3-universal.zip
+  8a98bce9781f9a353e6166f8d6e46c1fbdd892e9a59cc4563241e32f7088d47b  dist/PowerPuzzle-1.1.4-universal.zip
   ```
 
 - 安装/卸载/构建/图标脚本通过 `bash -n` 语法检查。
@@ -196,7 +196,7 @@ $ printf '%s' '{"op":"ping"}' | dist/PowerPuzzle.app/Contents/Helpers/powerpuzzl
 
 ```text
 [配置] 首次启动：已创建默认规则与配置文件
-[启动] PowerPuzzle 启动（1.1.3，x86_64）
+[启动] PowerPuzzle 启动（1.1.4，x86_64）
 [状态] 初始状态：插电 · 合盖 · 有外接屏；电池 100%；系统合盖是否导致睡眠：否
 [状态] AppleClamshellCausesSleep = 否
 [权限] 尚未安装本地权限组件，规则暂不会改动系统电源设置

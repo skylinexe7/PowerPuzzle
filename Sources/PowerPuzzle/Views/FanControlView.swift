@@ -1,6 +1,81 @@
 import SwiftUI
 import PowerPuzzleCore
 
+private struct FanRPMInputRow: View {
+    @ObservedObject var model: AppModel
+    let fan: FanReading
+    let enabled: Bool
+    @State private var text = ""
+    @State private var hint: String?
+
+    private var current: Int {
+        model.fanCustomRPM(for: fan.index) ?? Int(fan.minRPM ?? 0)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(spacing: 8) {
+                Image(systemName: "fanblades.fill")
+                    .font(.system(size: 11))
+                    .foregroundStyle(AppTheme.warning)
+                    .frame(width: 18)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(fan.displayName)
+                        .font(.system(size: 11.5, weight: .semibold))
+                    Text("范围 \(fan.rangeDisplay)")
+                        .font(.system(size: 9.5))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                TextField("RPM", text: $text)
+                    .frame(width: 86)
+                    .multilineTextAlignment(.trailing)
+                    .textFieldStyle(.roundedBorder)
+                    .monospacedDigit()
+                    .disabled(!enabled)
+                    .onSubmit { apply() }
+                    .help("输入 RPM 后按回车或点「确认」检查上下限")
+                Text("RPM")
+                    .font(.system(size: 10.5, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                Button("确认") { apply() }
+                    .buttonStyle(SoftButtonStyle(tint: AppTheme.info))
+                    .controlSize(.small)
+                    .disabled(!enabled)
+                    .help("点击后检查并夹紧到该风扇的最小–最大 RPM")
+            }
+            if let hint {
+                Text(hint)
+                    .font(.system(size: 10))
+                    .foregroundStyle(AppTheme.warning)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.leading, 26)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.03)))
+        .onAppear { text = String(current) }
+        .onChange(of: current) { _, newValue in
+            text = String(newValue)
+        }
+    }
+
+    private func apply() {
+        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let raw = Int(value) else {
+            hint = "请输入整数 RPM"
+            return
+        }
+        let lower = Int((fan.minRPM ?? 0).rounded(.up))
+        let upper = Int((fan.maxRPM ?? Double(max(raw, lower))).rounded(.down))
+        let clamped = min(max(raw, lower), max(lower, upper))
+        model.setFanCustomRPM(index: fan.index, rpm: clamped)
+        text = String(clamped)
+        hint = raw == clamped ? nil : "已检查并夹紧到 \(clamped) RPM"
+    }
+}
+
 struct FanControlView: View {
     @ObservedObject var model: AppModel
     let onShowSettings: () -> Void
@@ -144,7 +219,7 @@ struct FanControlView: View {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Text("自定义转速")
                     .font(.system(size: 11.5, weight: .semibold))
-                Text("每个风扇独立 · 自动限制在该风扇的最小–最大转速")
+                Text("每个风扇独立 · 输入后点「确认」检查并夹紧到该风扇的最小–最大转速")
                     .font(.system(size: 10))
                     .foregroundStyle(.tertiary)
                 Spacer(minLength: 0)
@@ -156,34 +231,7 @@ struct FanControlView: View {
             } else {
                 VStack(spacing: 7) {
                     ForEach(fans) { fan in
-                        HStack(spacing: 8) {
-                            Image(systemName: "fanblades.fill")
-                                .font(.system(size: 11))
-                                .foregroundStyle(AppTheme.warning)
-                                .frame(width: 18)
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(fan.displayName)
-                                    .font(.system(size: 11.5, weight: .semibold))
-                                Text("范围 \(fan.rangeDisplay)")
-                                    .font(.system(size: 9.5))
-                                    .foregroundStyle(.secondary)
-                            }
-                            Spacer(minLength: 6)
-                            TextField("RPM", value: Binding(
-                                get: { model.fanCustomRPM(for: fan.index) ?? Int(fan.minRPM ?? 0) },
-                                set: { model.setFanCustomRPM(index: fan.index, rpm: $0) }
-                            ), format: .number)
-                            .frame(width: 86)
-                            .multilineTextAlignment(.trailing)
-                            .textFieldStyle(.roundedBorder)
-                            .disabled(!fanSettings.enabled)
-                            Text("RPM")
-                                .font(.system(size: 10.5, weight: .semibold))
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 6)
-                        .background(RoundedRectangle(cornerRadius: 9, style: .continuous).fill(Color.primary.opacity(0.03)))
+                        FanRPMInputRow(model: model, fan: fan, enabled: fanSettings.enabled)
                     }
                 }
             }
