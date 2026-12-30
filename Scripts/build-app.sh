@@ -2,8 +2,8 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 APP_NAME="PowerPuzzle"
-VERSION="1.1.4"
-BUILD="7"
+VERSION="1.2.0"
+BUILD="8"
 SCRATCH="${TMPDIR:-/tmp}/powerpuzzle-build-release"
 DIST="$ROOT/dist"
 APP="$DIST/$APP_NAME.app"

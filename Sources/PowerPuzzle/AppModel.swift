@@ -189,7 +189,7 @@ final class AppModel: ObservableObject {
     }
 
     var appVersion: String {
-        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.1.4"
+        (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String) ?? "1.2.0"
     }
 
     // MARK: 初始化
@@ -771,6 +771,30 @@ final class AppModel: ObservableObject {
 
     // MARK: 风扇控制
 
+    /// 左右风扇共同支持的范围；曲线模式下所有风扇使用同一个目标 RPM。
+    var fanCurveRange: FanRPMRange? {
+        let fans = powerFlow?.fanReadings ?? []
+        guard !fans.isEmpty else { return nil }
+        let minima = fans.compactMap(\.minRPM).filter { $0.isFinite && $0 > 0 }
+        let maxima = fans.compactMap(\.maxRPM).filter { $0.isFinite && $0 > 0 }
+        guard minima.count == fans.count, maxima.count == fans.count,
+              let minimum = minima.max(), let maximum = maxima.min(),
+              maximum > minimum else { return nil }
+        let lower = Int(minimum.rounded(.up))
+        let upper = Int(maximum.rounded(.down))
+        guard upper > lower else { return nil }
+        return FanRPMRange(minRPM: lower, maxRPM: upper)
+    }
+
+    private func curveTargets() -> [FanRPMTarget]? {
+        let fans = powerFlow?.fanReadings ?? []
+        guard let range = fanCurveRange,
+              let temperature = powerFlow?.fanTemperatureCelsius,
+              temperature.isFinite, !fans.isEmpty else { return nil }
+        let rpm = settings.fanControl.curve.rpm(at: temperature, range: range)
+        return fans.map { FanRPMTarget(index: $0.index, rpm: rpm) }.sorted { $0.index < $1.index }
+    }
+
     private func refreshFanControl(reason: String) {
         let active = settings.fanControl.enabled && !settings.isPaused
         let desired = FanPolicy.desiredSpeed(
@@ -811,6 +835,12 @@ final class AppModel: ObservableObject {
         case .custom:
             guard let targets = normalizedCustomTargets(), !targets.isEmpty else {
                 fanApplyError = "尚无可用的风扇遥测，无法应用自定义转速。"
+                return
+            }
+            command = .custom(targets)
+        case .curve:
+            guard let targets = curveTargets(), !targets.isEmpty else {
+                fanApplyError = "尚无可用的风扇遥测或温度，无法应用风扇曲线。"
                 return
             }
             command = .custom(targets)
@@ -1556,6 +1586,16 @@ extension AppModel {
         fanRetryAfter = nil
         _ = log(.info, "风扇", "风扇转速设为「\(speed.title)」")
         refreshFanControl(reason: "风扇转速设置")
+    }
+
+    func setFanCurve(_ curve: FanCurve) {
+        var updated = settings
+        updated.fanControl.curve = curve
+        settings = updated
+        saveSettings()
+        fanRetryAfter = nil
+        _ = log(.info, "风扇", "温度曲线已更新")
+        refreshFanControl(reason: "风扇曲线")
     }
 
     /// 每个风扇独立的自定义 RPM；超出该风扇最小/最大转速时自动夹紧。

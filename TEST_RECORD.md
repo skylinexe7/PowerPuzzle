@@ -3,7 +3,7 @@
 - 测试日期：2026-12-22
 - 测试机：MacBookPro15,1（Intel）
 - 系统：macOS 15.8.4，Build 24H326
-- 架构：Universal（x86_64 + arm64）；Build 7；功能运行验证使用 x86_64 切片
+- 架构：Universal（x86_64 + arm64）；Build 8；功能运行验证使用 x86_64 切片
 - 工具链：Apple Swift 5.10（Command Line Tools；本机没有 Xcode）
 - 测试方式：黑盒运行打包后的 `dist/PowerPuzzle.app`，以及独立自测程序 `PowerPuzzleSelfTest`
 
@@ -13,7 +13,7 @@
 - 已通过界面自动化验证：暂停/恢复、日志面板、设置面板、规则编辑保存、通过辅助功能入口新建/自动匹配已有规则、删除规则、启用/停用规则、直接以可执行文件方式启动（模拟 LaunchAgent 启动）、单实例保护、正常退出。
 - 已完成：助手版本 3 安装并自检通过，应用启动匹配执行日志显示成功。尚未专门验收：每风扇自定义 RPM 的真实 SMC 写入、真实合盖/拔插电源/拔插显示器、真实低电量通知与强制睡眠、看门狗对 `disablesleep`/风扇的恢复、系统重启后的登录自启。
 - 未能进行真实指针拖拽：本机测试会话处于锁屏状态，辅助功能接口可用，但合成鼠标事件没有送达应用。拖拽代码已实现并编译；拼图流程的状态机、投放后的保存/编辑/删除通过辅助功能入口和按钮验证。
-- 说明：本文档保留了早期版本的黑盒用例；其中「组合冲突提示」已被当前版本的「重复组合自动匹配并载入已有规则」取代。当前行为以 README 和 250 项自测为准。
+- 说明：本文档保留了早期版本的黑盒用例；其中「组合冲突提示」已被当前版本的「重复组合自动匹配并载入已有规则」取代。当前行为以 README 和 262 项自测为准。
 
 ## 测试环境限制与隔离方式
 
@@ -97,7 +97,7 @@ $ pgrep -fl PowerPuzzle
 结果：退出码 0。
 
 - `dist/PowerPuzzle.app` 存在。
-- `dist/PowerPuzzle-1.1.4-universal.zip` 存在。
+- `dist/PowerPuzzle-1.2.0-universal.zip` 存在。
 - 三个可执行文件均为 Universal（`lipo -info` 显示 `x86_64 arm64`）：
   - `Contents/MacOS/PowerPuzzle`
   - `Contents/Helpers/powerpuzzle-helper`
@@ -114,13 +114,13 @@ $ pgrep -fl PowerPuzzle
 - 压缩包 SHA-256：
 
   ```text
-  8a98bce9781f9a353e6166f8d6e46c1fbdd892e9a59cc4563241e32f7088d47b  dist/PowerPuzzle-1.1.4-universal.zip
+  b7d9f567b58e360eb06ac1a03ca6fe57c6d1132c8a33eb3d97ea86af6ccbcbe4  dist/PowerPuzzle-1.2.0-universal.zip
   ```
 
 - 安装/卸载/构建/图标脚本通过 `bash -n` 语法检查。
 - 图标 `Resources/AppIcon.icns` 已生成并打包含入应用。
 
-## 自动化逻辑自测：250 项全部通过
+## 自动化逻辑自测：262 项全部通过
 
 命令：
 
@@ -132,7 +132,7 @@ swift build --scratch-path /tmp/ppselftest --product PowerPuzzleSelfTest
 结果：
 
 ```text
-全部通过：250 项
+全部通过：262 项
 ```
 
 覆盖分组：
@@ -196,7 +196,7 @@ $ printf '%s' '{"op":"ping"}' | dist/PowerPuzzle.app/Contents/Helpers/powerpuzzl
 
 ```text
 [配置] 首次启动：已创建默认规则与配置文件
-[启动] PowerPuzzle 启动（1.1.4，x86_64）
+[启动] PowerPuzzle 启动（1.2.0，x86_64）
 [状态] 初始状态：插电 · 合盖 · 有外接屏；电池 100%；系统合盖是否导致睡眠：否
 [状态] AppleClamshellCausesSleep = 否
 [权限] 尚未安装本地权限组件，规则暂不会改动系统电源设置

@@ -110,9 +110,9 @@ struct FanControlView: View {
                 HStack(spacing: 8) {
                     Text("风扇控制")
                         .font(.system(size: 20, weight: .bold, design: .rounded))
-                    StatusBadge(text: "预设同步 · 自定义独立", color: AppTheme.info, icon: "arrow.triangle.2.circlepath")
+                    StatusBadge(text: "预设同步 · 曲线可调", color: AppTheme.info, icon: "arrow.triangle.2.circlepath")
                 }
-                Text("按温度触发，通过 AppleSMC 调整风扇；预设档位同步，自定义档位可按风扇独立设置。")
+                Text("按温度触发，通过 AppleSMC 调整风扇；预设档位同步，自定义档位可按风扇独立设置，曲线模式按温度连续调节。")
                     .font(.system(size: 11))
                     .foregroundStyle(.secondary)
             }
@@ -140,8 +140,10 @@ struct FanControlView: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .firstTextBaseline) {
                 SectionHeading(
-                    title: "触发规则",
-                    subtitle: "温度达到阈值时设置转速；回落后恢复系统默认。",
+                    title: fanSettings.speed == .curve ? "风扇规则" : "触发规则",
+                    subtitle: fanSettings.speed == .curve
+                        ? "曲线模式按温度连续调节；左右风扇同步使用同一目标转速。"
+                        : "温度达到阈值时设置转速；回落后恢复系统默认。",
                     icon: "thermometer.medium",
                     tint: AppTheme.warning
                 )
@@ -158,24 +160,35 @@ struct FanControlView: View {
                 .fixedSize()
             }
 
-            VStack(alignment: .leading, spacing: 7) {
-                optionLabel("温度触发", detail: "达到所选条件后开始控制")
-                Picker("温度触发", selection: Binding(
-                    get: { fanSettings.trigger },
-                    set: { model.setFanTrigger($0) }
-                )) {
-                    ForEach(FanTrigger.allCases) { trigger in
-                        Text(trigger.title).tag(trigger)
+            if fanSettings.speed != .curve {
+                VStack(alignment: .leading, spacing: 7) {
+                    optionLabel("温度触发", detail: "达到所选条件后开始控制")
+                    Picker("温度触发", selection: Binding(
+                        get: { fanSettings.trigger },
+                        set: { model.setFanTrigger($0) }
+                    )) {
+                        ForEach(FanTrigger.allCases) { trigger in
+                            Text(trigger.title).tag(trigger)
+                        }
                     }
+                    .labelsHidden()
+                    .pickerStyle(.segmented)
+                    .disabled(!fanSettings.enabled)
+                    .opacity(fanSettings.enabled ? 1 : 0.48)
                 }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .disabled(!fanSettings.enabled)
-                .opacity(fanSettings.enabled ? 1 : 0.48)
+            } else {
+                HStack(spacing: 7) {
+                    Image(systemName: "info.circle.fill")
+                        .foregroundStyle(AppTheme.info)
+                    Text("曲线模式按温度连续调节，不使用温度触发阈值。")
+                        .font(.system(size: 10.5))
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
+                }
             }
 
             VStack(alignment: .leading, spacing: 7) {
-                optionLabel("风扇转速", detail: "预设档位同步；自定义可按风扇独立设置")
+                optionLabel("风扇转速", detail: "预设档位同步；自定义可按风扇独立设置；曲线可按温度调节")
                 Picker("风扇转速", selection: Binding(
                     get: { fanSettings.speed },
                     set: { model.setFanSpeed($0) }
@@ -192,6 +205,9 @@ struct FanControlView: View {
 
             if fanSettings.speed == .custom {
                 customRPMEditor
+            }
+            if fanSettings.speed == .curve {
+                fanCurveEditor
             }
 
             HStack(alignment: .center, spacing: 10) {
@@ -212,6 +228,43 @@ struct FanControlView: View {
             }
         }
         .cardStyle(radius: 18, padding: 17)
+    }
+
+    private var fanCurveEditor: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text("温度曲线")
+                    .font(.system(size: 11.5, weight: .semibold))
+                Text("左右风扇同步 · 拖动圆点调整")
+                    .font(.system(size: 10))
+                    .foregroundStyle(.tertiary)
+                Spacer(minLength: 0)
+                if let range = model.fanCurveRange {
+                    Text("同步范围 \(range.minRPM)–\(range.maxRPM) RPM")
+                        .font(.system(size: 10))
+                        .foregroundStyle(.secondary)
+                        .monospacedDigit()
+                }
+            }
+            if let range = model.fanCurveRange {
+                FanCurveEditor(
+                    fractions: fanSettings.curve.fractions,
+                    range: range,
+                    enabled: fanSettings.enabled
+                ) { fractions in
+                    model.setFanCurve(FanCurve(fractions: fractions))
+                }
+            } else {
+                Text("正在读取风扇的最小/最大转速，读取后显示可调曲线。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, minHeight: 160, alignment: .center)
+            }
+        }
+        .padding(11)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(AppTheme.info.opacity(0.055)))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(AppTheme.info.opacity(0.14), lineWidth: 0.8))
+        .opacity(fanSettings.enabled ? 1 : 0.48)
     }
 
     private var customRPMEditor: some View {
@@ -419,6 +472,9 @@ struct FanControlView: View {
         if fanSettings.speed == .automatic {
             return "转速选择了「默认」，始终由系统自动调节。"
         }
+        if fanSettings.speed == .curve {
+            return "曲线模式：按温度连续调节，左右风扇同步使用同一目标转速（\(fanSettings.curve.fractions.count) 个温度点）。"
+        }
         if fanSettings.speed == .custom {
             if fanSettings.trigger == .alwaysOn {
                 return "常开：每个风扇使用各自的自定义 RPM，并限制在各自转速范围内。"
@@ -464,5 +520,163 @@ struct FanControlView: View {
         if temperature >= 80 { return AppTheme.danger }
         if temperature >= 60 { return AppTheme.warning }
         return AppTheme.success
+    }
+}
+
+private struct FanCurveEditor: View {
+    let input: [Double]
+    let range: FanRPMRange
+    let enabled: Bool
+    let onChange: ([Double]) -> Void
+    @State private var fractions: [Double]
+    @State private var dragIndex: Int?
+
+    private let yTicks: [Double] = [0, 0.25, 0.5, 0.75, 1]
+
+    init(fractions: [Double], range: FanRPMRange, enabled: Bool, onChange: @escaping ([Double]) -> Void) {
+        let normalized = FanCurve.normalized(fractions)
+        self.input = normalized
+        self.range = range
+        self.enabled = enabled
+        self.onChange = onChange
+        _fractions = State(initialValue: normalized)
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            GeometryReader { geometry in
+                let plot = CGRect(
+                    x: 54,
+                    y: 14,
+                    width: max(1, geometry.size.width - 70),
+                    height: max(1, geometry.size.height - 34)
+                )
+                ZStack(alignment: .topLeading) {
+                    Canvas { context, _ in
+                        var grid = Path()
+                        for tick in yTicks {
+                            let y = plot.maxY - CGFloat(tick) * plot.height
+                            grid.move(to: CGPoint(x: plot.minX, y: y))
+                            grid.addLine(to: CGPoint(x: plot.maxX, y: y))
+                        }
+                        for temperature in FanCurve.temperatures {
+                            let x = xPosition(temperature, in: plot)
+                            grid.move(to: CGPoint(x: x, y: plot.minY))
+                            grid.addLine(to: CGPoint(x: x, y: plot.maxY))
+                        }
+                        context.stroke(grid, with: .color(Color.primary.opacity(0.08)), lineWidth: 0.8)
+
+                        let curve = curvePath(in: plot)
+                        var area = curve
+                        area.addLine(to: CGPoint(x: plot.maxX, y: plot.maxY))
+                        area.addLine(to: CGPoint(x: plot.minX, y: plot.maxY))
+                        area.closeSubpath()
+                        context.fill(area, with: .color(AppTheme.info.opacity(0.07)))
+                        context.stroke(
+                            curve,
+                            with: .color(AppTheme.info),
+                            style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+                        )
+                    }
+
+                    ForEach(yTicks, id: \.self) { tick in
+                        let y = plot.maxY - CGFloat(tick) * plot.height
+                        Text(rpmLabel(tick))
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                            .monospacedDigit()
+                            .frame(width: 46, alignment: .trailing)
+                            .position(x: 27, y: y)
+                    }
+
+                    ForEach(FanCurve.temperatures.indices, id: \.self) { index in
+                        let temperature = FanCurve.temperatures[index]
+                        Text("\(Int(temperature))°")
+                            .font(.system(size: 9.5))
+                            .foregroundStyle(.secondary)
+                            .position(x: xPosition(temperature, in: plot), y: plot.maxY + 15)
+                    }
+
+                    ForEach(fractions.indices, id: \.self) { index in
+                        let position = pointPosition(index: index, fraction: fractions[index], in: plot)
+                        Circle()
+                            .fill(AppTheme.info)
+                            .frame(width: 10, height: 10)
+                            .overlay(Circle().stroke(Color.black.opacity(0.35), lineWidth: 1))
+                            .frame(width: 28, height: 28)
+                            .contentShape(Circle())
+                            .position(position)
+                            .gesture(
+                                DragGesture(minimumDistance: 0, coordinateSpace: .named("fanCurveChart"))
+                                    .onChanged { value in
+                                        guard enabled else { return }
+                                        dragIndex = index
+                                        let raw = 1.0 - Double((value.location.y - plot.minY) / plot.height)
+                                        fractions[index] = min(1, max(0, raw))
+                                    }
+                                    .onEnded { _ in
+                                        guard enabled else { return }
+                                        dragIndex = nil
+                                        onChange(fractions)
+                                    }
+                            )
+                            .disabled(!enabled)
+                            .help("\(Int(FanCurve.temperatures[index]))°C：\(rpmLabel(fractions[index])) RPM")
+                    }
+                }
+                .coordinateSpace(name: "fanCurveChart")
+            }
+            .frame(height: 232)
+
+            HStack(spacing: 6) {
+                Image(systemName: "hand.draw.fill")
+                    .font(.system(size: 9.5))
+                Text("拖动圆点上下调整 RPM；松开后应用。")
+                Spacer(minLength: 0)
+                if let dragIndex {
+                    Text("\(Int(FanCurve.temperatures[dragIndex]))°C → \(rpmLabel(fractions[dragIndex])) RPM")
+                        .monospacedDigit()
+                }
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+        }
+        .onChange(of: input) { _, newValue in
+            let normalized = FanCurve.normalized(newValue)
+            if normalized != fractions {
+                fractions = normalized
+            }
+        }
+    }
+
+    private func rpmLabel(_ fraction: Double) -> String {
+        let value = Double(range.minRPM) + min(1, max(0, fraction)) * Double(range.maxRPM - range.minRPM)
+        return Int(value.rounded()).formatted()
+    }
+
+    private func xPosition(_ temperature: Double, in plot: CGRect) -> CGFloat {
+        let span = FanCurve.temperatures.last! - FanCurve.temperatures.first!
+        let progress = (temperature - FanCurve.temperatures.first!) / span
+        return plot.minX + CGFloat(progress) * plot.width
+    }
+
+    private func pointPosition(index: Int, fraction: Double, in plot: CGRect) -> CGPoint {
+        CGPoint(
+            x: xPosition(FanCurve.temperatures[index], in: plot),
+            y: plot.maxY - CGFloat(min(1, max(0, fraction))) * plot.height
+        )
+    }
+
+    private func curvePath(in plot: CGRect) -> Path {
+        var path = Path()
+        for index in fractions.indices {
+            let point = pointPosition(index: index, fraction: fractions[index], in: plot)
+            if index == 0 {
+                path.move(to: point)
+            } else {
+                path.addLine(to: point)
+            }
+        }
+        return path
     }
 }

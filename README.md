@@ -28,22 +28,23 @@
   <img src="docs/screenshots/strategy.png" width="860" alt="PowerPuzzle 主界面">
 </p>
 
-## 🆕 1.1.4 更新
+## 🆕 1.2.0 更新
 
+- 风扇控制新增 **40–90°C 可调温度曲线**：每 10°C 一个控制点，左右风扇同步；拖动圆点松开后应用。
 - 风扇自定义 RPM 输入改为输入完成后点「确认」或按回车再检查上下限，输入过程不再被夹紧打断。
 
 - 修复自定义保持时长：输入后按回车或点「应用」生效，自定义分钟会持久化，并增加精确到期检查。
 - 菜单栏支持**点击 / 悬停**两种打开方式；悬停模式可在「设置 → 菜单栏」开关。
 - 临时保持新增**自定义 1–1440 分钟**，保持屏幕与合盖不睡眠都可独立设置。
 - 构建升级为 **Universal（Intel x86_64 + Apple Silicon arm64）**，应用、助手与看门狗均为通用二进制。
-- 完整更新介绍见 [RELEASE-v1.1.4.md](RELEASE-v1.1.4.md)。
+- 完整更新介绍见 [RELEASE-v1.2.0.md](RELEASE-v1.2.0.md)。
 
 ## ✨ 特性
 
 - 拼出 **8 种**供电/盖子/外接屏组合，在合盖前预判睡眠动作。
 - 用 **4 档快选 + 自定义 1–1440 分钟 + 不限时**临时保持屏幕或合盖不睡眠，到期自动恢复规则。
 - 查看适配器、电池、整机、芯片分项，以及显示器/外接设备功率；无系统读数时可切到软件推算。
-- 配置 **5 档温度触发 + 5 档百分比 + 每风扇独立自定义 RPM**。
+- 配置 **5 档温度触发 + 5 档百分比 + 每风扇独立自定义 RPM + 40–90°C 可调温度曲线**。
 - 在低电量时发送预警，并在强制阈值下恢复睡眠策略。
 - 把菜单栏收成一个线条 logo：点击弹层、悬停自动打开（可开关）、右键原生菜单。
 
@@ -60,6 +61,11 @@
 <p align="center"><sub>自定义 RPM：每台风扇一个输入框，输入后点「确认」或按回车，再按各自的最小–最大范围检查并夹紧</sub></p>
 
 <p align="center">
+  <img src="docs/screenshots/fan-curve.png" width="92%" alt="可调温度曲线">
+</p>
+<p align="center"><sub>温度曲线：40–90°C 每 10°C 一个控制点，左右风扇同步；y 轴按两风扇共同支持范围显示 25% / 50% / 75% 小刻度</sub></p>
+
+<p align="center">
   <img src="docs/screenshots/popover.png" width="32%" alt="菜单栏弹层">
 </p>
 <p align="center"><sub>菜单栏弹层：紧凑功率流、临时保持（含自定义 1–1440 分钟）、暂停 / 主界面 / 退出</sub></p>
@@ -68,7 +74,7 @@
 
 ### 安装
 
-从 [Releases](https://github.com/skylinexe7/PowerPuzzle/releases) 下载 `PowerPuzzle-1.1.4-universal.zip`，解压后把 `PowerPuzzle.app` 拖入「应用程序」文件夹。
+从 [Releases](https://github.com/skylinexe7/PowerPuzzle/releases) 下载 `PowerPuzzle-1.2.0-universal.zip`，解压后把 `PowerPuzzle.app` 拖入「应用程序」文件夹。
 
 > 当前交付构建为 **Universal（Intel x86_64 + Apple Silicon arm64）**；使用本地 ad-hoc 签名，没有 Apple Developer ID 公证。Intel 侧已完整验证，Apple Silicon 侧为通用构建、未做实体机验收。  
 > 如果系统提示无法验证开发者，请在 Finder 中右键应用选择「打开」，或执行：
@@ -94,7 +100,7 @@ cd PowerPuzzle
 输出：
 
 - `dist/PowerPuzzle.app`
-- `dist/PowerPuzzle-1.1.4-universal.zip`
+- `dist/PowerPuzzle-1.2.0-universal.zip`
 
 ## 📖 使用
 
@@ -132,10 +138,11 @@ cd PowerPuzzle
 ### 风扇控制 · 每风扇独立
 
 - 温度触发 5 档：**常开 / 40°C / 50°C / 60°C / 80°C+**。
-- 风扇转速 6 档：**默认 / 25% / 50% / 75% / 100% / 自定义**。
-- 预设百分比会让所有风扇同步到同一档；**自定义档位每台风扇独立输入 RPM**。
+- 风扇转速 7 档：**默认 / 25% / 50% / 75% / 100% / 自定义 / 曲线**。
+- 预设百分比会让所有风扇同步到同一档；**自定义档位每台风扇独立输入 RPM**；**曲线档位按 40–90°C 连续调节**。
 - 每台风扇显示自己的最小–最大范围；输入过程中不打断，点「确认」或按回车后检查并夹紧；助手写入时再夹紧一次。
-- 2°C 回差；回落后交还系统自动控制；暂停、退出或心跳中断时恢复自动。
+- 曲线固定 40 / 50 / 60 / 70 / 80 / 90°C 六个控制点，y 轴使用左右风扇共同支持的同步范围；拖动圆点上下调整，松开后应用。曲线模式忽略温度触发阈值。
+- 预设/自定义档位保留 2°C 回差；回落后交还系统自动控制；暂停、退出或心跳中断时恢复自动。
 - 默认关闭；未启用时不会改动系统或其他风扇工具的设置。
 
 ### 低电量保护与暂停
@@ -188,7 +195,7 @@ swift build --product PowerPuzzleSelfTest
 .build/debug/PowerPuzzleSelfTest
 ```
 
-当前自测：**250 项全部通过**。覆盖规则/策略、组合匹配、临时保持、低电量、权限协议、风扇策略、每风扇自定义 RPM 目标、JSON 严格校验与实际遥测。
+当前自测：**262 项全部通过**。覆盖规则/策略、组合匹配、临时保持、低电量、权限协议、风扇策略、每风扇自定义 RPM 目标、温度曲线插值/端点/夹紧、JSON 严格校验与实际遥测。
 
 - 测试记录：[TEST_RECORD.md](TEST_RECORD.md)
 - 技术细节：[TECHNICAL.md](TECHNICAL.md)
@@ -219,4 +226,4 @@ swift build --product PowerPuzzleSelfTest
 
 ## 📄 License
 
-本项目采用双协议 **MIT OR Apache-2.0**，任选其一：[LICENSE-MIT](LICENSE-MIT) 或 [LICENSE-APACHE](LICENSE-APACHE)。
+本项目采用 **MIT OR Apache-2.0** 双协议开源，任选其一：[LICENSE-MIT](LICENSE-MIT) 或 [LICENSE-APACHE](LICENSE-APACHE)。

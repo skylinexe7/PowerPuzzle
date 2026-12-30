@@ -40,6 +40,7 @@ public enum FanSpeedSetting: String, Codable, CaseIterable, Identifiable, Sendab
     case p75
     case p100
     case custom
+    case curve
 
     public var id: String { rawValue }
 
@@ -51,13 +52,14 @@ public enum FanSpeedSetting: String, Codable, CaseIterable, Identifiable, Sendab
         case .p75: return "75%"
         case .p100: return "100%"
         case .custom: return "自定义"
+        case .curve: return "曲线"
         }
     }
 
     /// nil 表示交还系统自动控制或使用每风扇自定义 RPM。
     public var percent: Int? {
         switch self {
-        case .automatic, .custom: return nil
+        case .automatic, .custom, .curve: return nil
         case .p25: return 25
         case .p50: return 50
         case .p75: return 75
@@ -114,24 +116,29 @@ public struct FanControlSettings: Codable, Equatable, Sendable {
     public var speed: FanSpeedSetting
     /// 每个风扇独立的自定义目标转速；仅在 speed == .custom 时生效。
     public var customRPMs: [FanRPMTarget]
+    /// 温度曲线；仅在 speed == .curve 时生效。
+    public var curve: FanCurve
 
     private enum CodingKeys: String, CodingKey {
         case enabled
         case trigger
         case speed
         case customRPMs
+        case curve
     }
 
     public init(
         enabled: Bool = false,
         trigger: FanTrigger = .c60,
         speed: FanSpeedSetting = .automatic,
-        customRPMs: [FanRPMTarget] = []
+        customRPMs: [FanRPMTarget] = [],
+        curve: FanCurve = FanCurve()
     ) {
         self.enabled = enabled
         self.trigger = trigger
         self.speed = speed
         self.customRPMs = customRPMs
+        self.curve = curve
     }
 
     /// 旧配置没有 customRPMs 字段，必须按空数组兼容解码。
@@ -141,6 +148,7 @@ public struct FanControlSettings: Codable, Equatable, Sendable {
         trigger = try container.decodeIfPresent(FanTrigger.self, forKey: .trigger) ?? .c60
         speed = try container.decodeIfPresent(FanSpeedSetting.self, forKey: .speed) ?? .automatic
         customRPMs = try container.decodeIfPresent([FanRPMTarget].self, forKey: .customRPMs) ?? []
+        curve = try container.decodeIfPresent(FanCurve.self, forKey: .curve) ?? FanCurve()
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -149,6 +157,7 @@ public struct FanControlSettings: Codable, Equatable, Sendable {
         try container.encode(trigger, forKey: .trigger)
         try container.encode(speed, forKey: .speed)
         try container.encode(customRPMs, forKey: .customRPMs)
+        try container.encode(curve, forKey: .curve)
     }
 }
 
@@ -163,6 +172,10 @@ public enum FanPolicy {
         paused: Bool
     ) -> FanSpeedSetting {
         guard settings.enabled, !paused else { return .automatic }
+        if settings.speed == .curve {
+            guard let temperature = temperatureCelsius, temperature.isFinite else { return .automatic }
+            return .curve
+        }
         if settings.speed == .custom {
             guard !settings.customRPMs.isEmpty else { return .automatic }
         } else {
